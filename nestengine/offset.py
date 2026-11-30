@@ -57,6 +57,41 @@ def convex_hull(ring: Ring) -> Ring:
     return lo[:-1] + up[:-1]
 
 
+def _coarse_hull(hull: Ring, max_height: float, target: int) -> Ring:
+    """볼록 다각형의 점을 줄이되 바깥으로만 넓힌다 (원래 다각형을 빠짐없이 감쌈).
+
+    곡선 부분의 짧은 변을 하나 지우고 양옆 변을 늘려 만나게 한다 — 늘어나는 삼각형 높이가 가장 작은 것부터,
+    max_height를 넘지 않을 때까지. 양옆 변은 제 직선 위에 그대로 있으므로 긴 곧은 변은 정확히 남는다.
+    """
+    h = list(hull)
+    while len(h) > max(target, 3):
+        n = len(h)
+        best = None  # (높이, i, 교점)
+        for i in range(n):
+            a, b, c, d = h[i - 1], h[i], h[(i + 1) % n], h[(i + 2) % n]
+            r = (b[0] - a[0], b[1] - a[1])
+            s = (d[0] - c[0], d[1] - c[1])
+            den = r[0] * s[1] - r[1] * s[0]
+            if den <= 1e-12:  # 평행이거나 바깥에서 만나지 않음 (두 번 꺾어 180° 이상)
+                continue
+            t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den
+            p = (a[0] + t * r[0], a[1] + t * r[1])
+            ex, ey = c[0] - b[0], c[1] - b[1]
+            length = (ex * ex + ey * ey) ** 0.5 or 1e-12
+            height = abs(ex * (p[1] - b[1]) - ey * (p[0] - b[0])) / length
+            if best is None or height < best[0]:
+                best = (height, i, p)
+        if best is None or best[0] > max_height:
+            break
+        _, i, p = best
+        j = (i + 1) % n
+        if j == 0:  # 마지막 변: 맨 앞 점과 맨 뒤 점을 교점 하나로
+            h = [p] + h[1:n - 1]
+        else:
+            h = h[:i] + [p] + h[j + 1:]
+    return h
+
+
 def _coarse_outer(ring: Ring) -> Ring:
     """꼭짓점을 줄인, 원래 외곽을 감싸는 계산용 외곽.
 
@@ -75,10 +110,37 @@ def _coarse_outer(ring: Ring) -> Ring:
         grown = inflate([ensure_ccw(s)], eps)
         if not grown:
             break
-        clipped = intersection([ensure_ccw(max(grown, key=lambda r: abs(signed_area(r))))], [hull])
+        # 곡선이 많은 외곽은 볼록 껍질도 점이 수백 개 — 껍질도 eps 안에서 바깥으로 줄여서 자른다
+        coarse_hull = ensure_ccw(_coarse_hull(hull, eps, SIMPLIFY_TARGET // 2))
+        clipped = intersection([ensure_ccw(max(grown, key=lambda r: abs(signed_area(r))))], [coarse_hull])
         if not clipped:
             break
         best = ensure_ccw(max(clipped, key=lambda r: abs(signed_area(r))))
+        if len(best) <= SIMPLIFY_TARGET:
+            break
+    return best if len(best) < len(ring) else ring
+
+
+def _coarse_hole(ring: Ring) -> Ring:
+    """꼭짓점을 줄인, 원래 구멍 안쪽에만 있는 계산용 구멍 (구멍 안에 넣은 파트가 실제 구멍을 벗어나지 않게).
+
+    줄인 다각형은 원래와 eps 안에서 어긋나므로 eps만큼 수축하면 원래 구멍 안에 든다. 원래와 교집합을 한 번 더 해
+    수치 오차로 삐져나온 부분도 없앤다. 곡선 구멍(283점)은 '구멍 안 배치' 계산이 수 분 걸렸다.
+    """
+    if len(ring) <= SIMPLIFY_MIN_VERTICES:
+        return ring
+    best = ring
+    for eps in SIMPLIFY_STEPS:
+        s = simplify(ring, eps)
+        if len(s) < 3:
+            break
+        shrunk = inflate([ensure_ccw(s)], -eps)
+        if not shrunk:
+            break
+        inner = intersection([ensure_ccw(max(shrunk, key=lambda r: abs(signed_area(r))))], [ring])
+        if not inner:
+            break
+        best = ensure_ccw(max(inner, key=lambda r: abs(signed_area(r))))
         if len(best) <= SIMPLIFY_TARGET:
             break
     return best if len(best) < len(ring) else ring
@@ -95,7 +157,7 @@ def prepare_part(part: Part, half_gap: float) -> PreparedPart:
         shrunk = inflate([ensure_ccw(list(hole))], -half_gap) if half_gap != 0 else [ensure_ccw(list(hole))]
         for r in shrunk:
             if abs(signed_area(r)) > 0:
-                comp_holes.append(ensure_ccw(r))
+                comp_holes.append(_coarse_hole(ensure_ccw(r)))
 
     return PreparedPart(
         part=part,
