@@ -161,6 +161,10 @@
   .canvas-wrap.drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
   canvas { width: 100%; height: 100%; display: block; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
+  .pick-info { font-size: 12px; color: var(--accent); font-weight: 600; margin-bottom: 6px; }
+  .pick-info:empty { display: none; }
+  tr.picked td { background: var(--accent-soft); }
+  td.name { cursor: pointer; }
   .zoom { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; opacity: 0.9; }
   .zoom button { height: 26px; min-width: 28px; padding: 0 8px; font-size: 12px; background: var(--panel); }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -351,6 +355,7 @@
       </div>
     </div>
     <div>
+      <div class="pick-info" id="pick-info"></div>
       <div class="tabs" id="tabs"></div>
       <div class="unplaced" id="unplaced"></div>
       <div class="cutpath" id="cutpath"></div>
@@ -486,7 +491,7 @@ function renderParts() {
     const n = (p.rotations || []).length;
     const opts = ROT_PRESETS.map(o => `<option value="${o.key}"${o.key === rk ? " selected" : ""}>${o.label}</option>`).join("") +
       `<option value="custom"${rk === "custom" ? " selected" : ""}>${ROT_CUSTOM_LABEL}${rk === "custom" ? ` (${n}가지)` : "…"}</option>`;
-    const row = `<tr><td class="name" title="${esc(title)}">${esc(p.id)}${fusion ? " ⧉" : ""}</td>
+    const row = `<tr data-pid="${esc(p.id)}"><td class="name" data-i="${i}" title="${esc(title)} — 누르면 그림에서 강조">${esc(p.id)}${fusion ? " ⧉" : ""}</td>
       <td class="num">${fmt(b.w)} × ${fmt(b.h)}</td>
       <td><select class="rotsel" data-i="${i}" title="${esc((p.rotations || []).join(", "))}°">${opts}</select></td>
       <td><select class="prisel" data-i="${i}">${PRIORITIES.map(([v, l]) =>
@@ -516,6 +521,11 @@ function renderParts() {
     if (e.key === "Enter") tb.querySelector(".rot-edit-ok").click();
   });
   tb.querySelectorAll(".rot-edit-cancel").forEach(el => el.onclick = () => { rotEditIndex = null; renderParts(); });
+  tb.querySelectorAll("td.name").forEach(el => el.onclick = () => {
+    const id = parts[Number(el.dataset.i)].id;
+    setPicked(picked && picked.part === id && picked.instance === null ? null : {part: id, instance: null});
+  });
+  markPickedRow();
   bindInnerRows(tb);
   renderGroups();
   tb.querySelectorAll(".prisel").forEach(el => el.onchange = () => {
@@ -1528,6 +1538,92 @@ $("zoom-fit").onclick = resetView;
 $("zoom-in").onclick = () => { const w = $("canvas-wrap"); zoomAt(w.clientWidth / 2, w.clientHeight / 2, 1.5); };
 $("zoom-out").onclick = () => { const w = $("canvas-wrap"); zoomAt(w.clientWidth / 2, w.clientHeight / 2, 1 / 1.5); };
 
+// ---- 파트 클릭 강조: 미리보기·결과에서 고른 파트 (Fusion 바디면 Fusion에서도 선택) ----
+let picked = null;      // {part: 파트 id, instance: 번호 | null}
+let pickNote = "";      // Fusion 선택 결과 안내
+let sheetHits = [];     // 결과 화면의 클릭 판정 [{part, instance, outer, holes}] (화면 좌표)
+function partById(id) {
+  return model.parts.find(p => p.id === id) || (runInput && runInput.parts.find(p => p.id === id)) || null;
+}
+function inRing([x, y], ring) {  // 짝홀 규칙
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function ringArea(ring) {
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  return Math.abs(a / 2);
+}
+function pickAt(x, y) {  // 화면 좌표 → 그 자리의 파트 (구멍 안에 놓인 작은 파트가 우선)
+  const hits = (currentSheet === PREVIEW ? previewHits : sheetHits)
+    .filter(h => inRing([x, y], h.outer) && !h.holes.some(r => inRing([x, y], r)));
+  if (!hits.length) return null;
+  const h = hits.reduce((a, b) => ringArea(b.outer) < ringArea(a.outer) ? b : a);
+  return {part: h.part, instance: h.instance};
+}
+function prunePick() {  // 파트 삭제·새 결과로 대상이 사라졌으면 조용히 해제
+  if (!picked) return;
+  const placements = status && status.result ? status.result.placements : [];
+  const gone = currentSheet === PREVIEW ? !model.parts.some(p => p.id === picked.part)
+    : !placements.some(pl => pl.part_id === picked.part && (picked.instance === null || pl.instance === picked.instance));
+  if (gone) { picked = null; pickNote = ""; markPickedRow(); renderPickInfo(); }
+}
+function markPickedRow() {
+  document.querySelectorAll("#parts-body tr[data-pid]").forEach(tr =>
+    tr.classList.toggle("picked", !!picked && tr.dataset.pid === picked.part));
+}
+function renderPickInfo() {
+  const box = $("pick-info");
+  const p = picked && partById(picked.part);
+  if (!p) { box.textContent = ""; return; }
+  const b = ringBBox(p.outer);
+  const parts = [`${picked.instance === null ? p.id : `${p.id}#${picked.instance}`}`, `${fmt(b.w)} × ${fmt(b.h)} mm`];
+  const placements = currentSheet !== PREVIEW && status && status.result ? status.result.placements : null;
+  if (placements) {
+    const pl = picked.instance === null ? null
+      : placements.find(q => q.part_id === picked.part && q.instance === picked.instance);
+    if (pl) parts.push(`위치 x ${pl.x.toFixed(1)}, y ${pl.y.toFixed(1)} mm`, `회전 ${fmt(pl.rotation)}°`,
+                       `원판 ${String(pl.sheet_id).replace(/ \[.*\]$/, "")}-${pl.sheet_index + 1}`);
+    parts.push(`같은 파트 ${placements.filter(q => q.part_id === picked.part).length}개`);
+  } else {
+    if ((p.holes || []).length + (p.pockets || []).length) parts.push(innerSummary(p));
+    parts.push(`수량 ${p.quantity ?? 1}`);
+  }
+  if (pickNote) parts.push(pickNote);
+  box.textContent = parts.join(" · ");
+}
+async function setPicked(p) {
+  const prev = picked;
+  picked = p;
+  if (!p || !prev || prev.part !== p.part) pickNote = "";
+  markPickedRow(); draw(); renderPickInfo();
+  if (!fusionMode || (!p && !prev) || (p && prev && prev.part === p.part)) return;
+  const part = p && partById(p.part);
+  const src = part && part.source && ["fusion", "sketch"].includes(part.source.kind) ? part.source : null;
+  if (!src && !(prev && partById(prev.part)?.source)) return;  // 파일 파트끼리는 Fusion에 알릴 것이 없음
+  let note = "";
+  try {
+    const r = await fetch("/api/fusion/select", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                body: JSON.stringify({source: src})});
+    const body = await r.json();
+    if (src) note = r.status === 200 && body.selected ? "Fusion에서 선택됨" : "Fusion에서 원본을 찾지 못했습니다";
+  } catch (e) { if (src) note = "Fusion에 표시하지 못했습니다"; }
+  if (picked === p) { pickNote = note; renderPickInfo(); }
+}
+$("cv").addEventListener("click", (e) => {
+  if (dragMoved) { dragMoved = false; return; }  // 끌어서 이동한 뒤의 클릭은 무시
+  const [x, y] = canvasPoint(e);
+  setPicked(pickAt(x, y));
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !picked || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  setPicked(null);
+});
+
 function draw() {
   const cv = $("cv"), wrap = cv.parentElement;
   const dpr = window.devicePixelRatio || 1;
@@ -1537,6 +1633,8 @@ function draw() {
   const W = wrap.clientWidth, H = wrap.clientHeight;
   ctx.clearRect(0, 0, W, H);
   if (currentSheet !== viewKey) { viewKey = currentSheet; view = {k: 1, dx: 0, dy: 0}; }
+  prunePick();
+  sheetHits = [];
   if (currentSheet === PREVIEW) { drawPreview(ctx, W, H); return; }
   if (!runInput || !status || !status.result || !currentSheet) return;
 
@@ -1589,16 +1687,22 @@ function draw() {
     const part = parts[pl.part_id]; if (!part) continue;
     const label = `${pl.part_id}#${pl.instance}`;
     const isBad = bad.has(label);
+    const samePart = picked && picked.part === pl.part_id;
+    const thisOne = samePart && picked.instance === pl.instance;
+    const rings = [part.outer, ...(part.holes || [])].map(ring => transform(ring, pl.rotation, pl.x, pl.y).map(tx));
+    sheetHits.push({part: pl.part_id, instance: pl.instance, outer: rings[0], holes: rings.slice(1)});
     ctx.beginPath();
-    for (const ring of [part.outer, ...(part.holes || [])]) {
-      const pts = transform(ring, pl.rotation, pl.x, pl.y).map(tx);
+    for (const pts of rings) {
       pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
       ctx.closePath();
     }
+    ctx.globalAlpha = picked && !samePart ? 0.35 : 1;
     ctx.fillStyle = isBad ? "#fca5a5" : colorFor(pl.part_id);
     ctx.fill("evenodd");
     ctx.strokeStyle = isBad ? getCss("--bad") : "#475569"; ctx.lineWidth = isBad ? 2 : 1;
+    if (samePart) { ctx.strokeStyle = thisOne ? "#073f6e" : getCss("--accent"); ctx.lineWidth = thisOne ? 4 : 2.5; }
     ctx.stroke();
+    ctx.globalAlpha = 1;
     if (part.pockets && part.pockets.length)
       drawPockets(ctx, {pockets: part.pockets.map(pk => ({...pk, ring: transform(pk.ring, pl.rotation, pl.x, pl.y)}))}, tx, zs);
     if (zs * 20 > 14) {
@@ -1667,13 +1771,17 @@ function drawPreview(ctx, W, H) {
   for (const [b, lx, ly] of pos) {
     // 파트 좌표(y 위쪽)를 화면(y 아래쪽)으로: 파트 bbox 위쪽이 상자 위쪽에 오도록 뒤집는다.
     const tx = ([px, py]) => toScreen([ox + (lx + px - b.minx) * scale, oy + (ly + (b.h - (py - b.miny))) * scale]);
+    const rings = [b.p.outer, ...(b.p.holes || [])].map(ring => ring.map(tx));
+    const isPicked = picked && picked.part === b.p.id;
     ctx.beginPath();
-    for (const ring of [b.p.outer, ...(b.p.holes || [])]) {
-      ring.map(tx).forEach(([qx, qy], i) => i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy));
+    for (const pts of rings) {
+      pts.forEach(([qx, qy], i) => i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy));
       ctx.closePath();
     }
+    ctx.globalAlpha = picked && !isPicked ? 0.35 : 1;
     ctx.fillStyle = colorFor(b.p.id); ctx.fill("evenodd");
-    ctx.strokeStyle = "#475569"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = isPicked ? getCss("--accent") : "#475569"; ctx.lineWidth = isPicked ? 3 : 1; ctx.stroke();
+    ctx.globalAlpha = 1;
     drawPockets(ctx, b.p, tx, scale * view.k);
     if (innerHi && model.parts[innerHi.part] === b.p) {
       ctx.beginPath();
@@ -1683,7 +1791,7 @@ function drawPreview(ctx, W, H) {
     const holes = (b.p.holes || []).length + (b.p.pockets || []).length;
     const [hx0, hy0] = toScreen([ox + lx * scale, oy + ly * scale]);
     const [hx1, hy1] = toScreen([ox + (lx + b.w) * scale, oy + (ly + b.h) * scale]);
-    previewHits.push({x0: hx0, y0: hy0, x1: hx1, y1: hy1,
+    previewHits.push({x0: hx0, y0: hy0, x1: hx1, y1: hy1, part: b.p.id, instance: null, outer: rings[0], holes: rings.slice(1),
                       text: `${b.p.id} · ${fmt(b.w)} × ${fmt(b.h)} mm${holes ? ` · ${innerSummary(b.p)}` : ""} · 수량 ${b.p.quantity ?? 1}`});
   }
 }
