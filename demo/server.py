@@ -673,6 +673,16 @@ def _handler_for(app: App):
                     self._json(*_call_bridge(app.fusion.selection_parts))
                 elif self.path == "/api/fusion/undo":
                     self._json(*_call_bridge(app.fusion.undo_apply))
+                elif self.path == "/api/fusion/select":
+                    try:
+                        req = json.loads(raw.decode("utf-8") or "{}")
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        req = None
+                    source = req.get("source") if isinstance(req, dict) else ""
+                    if source is not None and not isinstance(source, dict):
+                        self._json(400, {"errors": ["source는 파트의 원본 정보(객체) 또는 null이어야 합니다"]})
+                        return
+                    self._json(*_call_bridge(app.fusion.select, source))
                 elif self.path == "/api/fusion/apply":
                     run = app.finished_run()
                     if run is None:

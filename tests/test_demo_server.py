@@ -66,6 +66,10 @@ class FakeBridge:
         self.applied = None
         return {"message": "마지막 적용 결과를 지웠습니다 (항목 1개)", "remaining": 0}
 
+    def select(self, source):
+        self.selected = source
+        return {"selected": 1 if source else 0}
+
 
 @pytest.fixture()
 def fusion_url():
@@ -91,6 +95,25 @@ def test_fusion_selection(fusion_url):
     assert info == {"available": True, "document": "테스트문서"}
     status, body = _post(url + "/api/fusion/selection")
     assert status == 200 and body["parts"][0]["id"] == "Body1"
+
+
+def test_fusion_select_passes_source(fusion_url):
+    url, bridge = fusion_url
+    status, body = _post(url + "/api/fusion/select", {"source": {"kind": "fusion", "key": "k1"}})
+    assert status == 200 and body == {"selected": 1}
+    assert bridge.selected == {"kind": "fusion", "key": "k1"}
+    status, body = _post(url + "/api/fusion/select", {"source": None})
+    assert status == 200 and body == {"selected": 0} and bridge.selected is None
+
+
+def test_fusion_select_rejects_bad_body(fusion_url):
+    url, _ = fusion_url
+    assert _post(url + "/api/fusion/select", {"source": "x"})[0] == 400
+    assert _post(url + "/api/fusion/select", [1])[0] == 400
+
+
+def test_fusion_select_unavailable_in_browser_mode(base_url):
+    assert _post(base_url + "/api/fusion/select", {"source": None})[0] == 404
 
 
 def test_fusion_undo(fusion_url):

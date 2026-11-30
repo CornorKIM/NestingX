@@ -129,6 +129,28 @@ class FusionBridge:
     def apply(self, data: dict, result: dict, thickness_mm: float, options: dict | None = None) -> dict:
         return self.runner.call(self._apply, data, result, thickness_mm, options or {})
 
+    def select(self, source: dict | None) -> dict:
+        """파트의 원본(바디·스케치)을 Fusion 화면에서 선택한다. None이면 선택만 비운다."""
+        return self.runner.call(self._select, source)
+
+    def _select(self, source: dict | None) -> dict:
+        sel = self.app.userInterface.activeSelections
+        sel.clear()
+        if not source:
+            return {"selected": 0}
+        ent = None
+        if source.get("kind") == "fusion":
+            ent = self._resolve(source)
+        elif source.get("kind") == "sketch" and source.get("sketch"):
+            for comp in self._design().allComponents:
+                ent = comp.sketches.itemByName(source["sketch"])
+                if ent:
+                    break
+        if not ent:
+            return {"selected": 0}
+        sel.add(ent)
+        return {"selected": 1}
+
     # -- 메인 스레드 -----------------------------------------------------
     def _design(self) -> adsk.fusion.Design:
         doc = self.app.activeDocument
