@@ -18,6 +18,7 @@ from .bridge import FusionBridge, MainThreadRunner
 
 CMD_ID = "NestKit_OpenPalette"
 PALETTE_ID = "NestKit_Palette"
+PALETTE_W, PALETTE_H = 1150, 780
 PANEL_ID = "SolidScriptsAddinsPanel"   # 유틸리티 탭 > 추가 기능
 # 디자인 작업공간 솔리드 탭에 'NestKit' 패널 — 유틸리티 탭에 들어가지 않고 한 번에 열기
 WORKSPACE_ID = "FusionSolidEnvironment"
@@ -121,8 +122,9 @@ def _create_palette(url: str, visible: bool):
     될 수 있어, Fusion을 켤 때 숨긴 채로 미리 만들어 두고 버튼은 보이기만 한다."""
     ui = adsk.core.Application.get().userInterface
     t0 = time.monotonic()
-    pal = ui.palettes.add(PALETTE_ID, "NestKit 네스팅", url, visible, True, True, 1150, 780)
+    pal = ui.palettes.add(PALETTE_ID, "NestKit 네스팅", url, visible, True, True, PALETTE_W, PALETTE_H)
     pal.dockingState = adsk.core.PaletteDockingStates.PaletteDockStateFloating
+    _state["palette_shown"] = visible
     log.info("패널 창 생성 (%s, %.2fs)", "보임" if visible else "숨김", time.monotonic() - t0)
     return pal
 
@@ -132,7 +134,18 @@ def show_palette(url: str) -> None:
     pal = ui.palettes.itemById(PALETTE_ID)
     if pal is None:
         pal = _create_palette(url, True)
+    first = not _state.get("palette_shown")
     pal.isVisible = True
+    if first:
+        # 숨긴 채 미리 만든 패널은 크기를 받지 못해 화면 영역이 아주 작게 남는다 (창 크기를 바꾸면 풀림).
+        # 처음 보일 때 크기를 다시 정하고 화면을 새 크기로 한 번 다시 불러온다.
+        _state["palette_shown"] = True
+        log.info("패널 처음 보이기 (크기 %sx%s)", pal.width, pal.height)
+        try:
+            pal.width, pal.height = PALETTE_W, PALETTE_H
+            pal.htmlFileURL = url
+        except Exception:  # noqa: BLE001 — 실패해도 패널은 열려 있음 (창 크기를 바꾸면 보임)
+            log.exception("패널 크기를 다시 정하지 못함")
     log.info("패널 열기")
 
 

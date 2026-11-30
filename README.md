@@ -1,4 +1,4 @@
-# NestKit (v0.1.25)
+# NestKit (v0.1.26)
 
 Autodesk Fusion 안에서 판재 파트를 원판에 촘촘히 배치(트루셰이프 네스팅)하고, 결과를 Fusion 모델·CAM 셋업이나 DXF로 만들어 주는 추가 기능입니다.
 
