@@ -225,7 +225,7 @@ def _rotation_tiers(prep: PreparedPart, gene_rot: float | None) -> list[list[flo
     gene_rot = None('자동'): 허용 회전을 모두 겨뤄 가장 좋은 자리를 고른다 — 같은 파트를 180° 돌려
     벽돌처럼 맞물리게 하는 데 쓴다 (첫 배치와 GA의 한 선택지).
     """
-    allowed = _auto_rotations(list(prep.part.rotations))
+    allowed = auto_rotations_of(prep.part)
     if gene_rot is None:
         return [allowed]
     if gene_rot in prep.part.rotations:
@@ -235,6 +235,13 @@ def _rotation_tiers(prep: PreparedPart, gene_rot: float | None) -> list[list[flo
 
 
 AUTO_ROTATION_LIMIT = 8  # 허용 회전이 이보다 많으면 '자동'은 4방향만 겨룬다
+
+
+def auto_rotations_of(part) -> list[float]:
+    """'자동' 회전 후보 — 자유 회전 파트는 모양에서 고른 첫 배치 후보, 아니면 _auto_rotations."""
+    if getattr(part, "auto_rotations", None):
+        return list(part.auto_rotations)
+    return _auto_rotations(list(part.rotations))
 
 
 def _auto_rotations(allowed: list[float]) -> list[float]:

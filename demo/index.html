@@ -418,7 +418,11 @@ const ROT_PRESETS = [
   {key: "none", label: "고정", rots: [0]},
   {key: "r90", label: "90도", rots: [0, 90, 180, 270]},
   {key: "r180", label: "180도", rots: [0, 180]},
+  {key: "free", label: "최적", rots: "free"},  // 자유 회전: 엔진이 모양을 보고 각도 후보를 만든다
 ];
+const copyRots = (r) => Array.isArray(r) ? [...r] : r;
+const rotTitle = (r) => r === "free" ? "최적 — 각도를 정하지 않고 모양에 맞는 각도를 찾아 최대한 많이 넣습니다"
+                                     : `${(r || []).join(", ")}°`;
 const ROT_CUSTOM_LABEL = "회전 각도";
 const DEFAULT_ROTS = [0, 180];   // 새로 추가하는 파트의 회전 (180도 회전)
 const PRIORITIES = [[1, "높음"], [2, "보통"], [3, "낮음"]];
@@ -428,6 +432,7 @@ let innerHi = null;         // 미리보기에서 강조할 속 형상 {part: �
 let lastPocketDepth = 3;    // 새로 포켓으로 바꿀 때 기본 깊이 (mm)
 const sortedKey = (rots) => [...rots].map(Number).sort((a, b) => a - b).join(",");
 function rotKey(rots) {
+  if (rots === "free") return "free";
   const k = sortedKey(rots || [0]);
   const p = ROT_PRESETS.find(p => sortedKey(p.rots) === k);
   return p ? p.key : "custom";
@@ -525,18 +530,18 @@ function renderParts() {
     const title = [p.id, fusion ? "Fusion 바디" : "", sketch ? "Fusion 스케치 (원판 두께로 돌출)" : "",
                    holes ? `관통 구멍 ${holes}` : "", pockets ? `포켓 ${pockets}` : "", g ? g.key : ""].filter(Boolean).join(" · ");
     const rk = rotKey(p.rotations);
-    const n = (p.rotations || []).length;
+    const n = Array.isArray(p.rotations) ? p.rotations.length : 0;
     const opts = ROT_PRESETS.map(o => `<option value="${o.key}"${o.key === rk ? " selected" : ""}>${o.label}</option>`).join("") +
       `<option value="custom"${rk === "custom" ? " selected" : ""}>${ROT_CUSTOM_LABEL}${rk === "custom" ? ` (${n}가지)` : "…"}</option>`;
     const row = `<tr data-pid="${esc(p.id)}"><td class="name" data-i="${i}" title="${esc(title)} — 누르면 그림에서 강조">${esc(p.id)}${fusion ? " ⧉" : ""}</td>
       <td class="num">${fmt(b.w)} × ${fmt(b.h)}</td>
-      <td><select class="rotsel" data-i="${i}" title="${esc((p.rotations || []).join(", "))}°">${opts}</select></td>
+      <td><select class="rotsel" data-i="${i}" title="${esc(rotTitle(p.rotations))}">${opts}</select></td>
       <td><select class="prisel" data-i="${i}">${PRIORITIES.map(([v, l]) =>
         `<option value="${v}"${v === (p.priority ?? 2) ? " selected" : ""}>${l}</option>`).join("")}</select></td>
       <td><input type="number" min="1" max="999" step="1" value="${p.quantity ?? 1}" data-i="${i}" class="qty"></td>
       <td><button class="x" data-i="${i}" title="삭제">×</button></td></tr>`;
     const edit = rotEditIndex === i ? `<tr class="rot-edit"><td colspan="6"><div class="lib-row">
-      <input type="text" class="rot-edit-input" value="${esc((p.rotations || []).join(", "))}" placeholder="예: 30  또는  0, 90, 135">
+      <input type="text" class="rot-edit-input" value="${esc(Array.isArray(p.rotations) ? p.rotations.join(", ") : "")}" placeholder="예: 30  또는  0, 90, 135">
       <button class="small rot-edit-ok" data-i="${i}">적용</button><button class="small rot-edit-cancel">취소</button></div>
       <div class="hint rot-edit-msg"></div></td></tr>` : "";
     return row + edit + innerRows(p, i, fusion);
@@ -545,7 +550,7 @@ function renderParts() {
     const i = Number(el.dataset.i);
     if (el.value === "custom") { rotEditIndex = i; renderParts(); tb.querySelector(".rot-edit-input")?.focus(); return; }
     const preset = ROT_PRESETS.find(o => o.key === el.value);
-    if (preset) { model.parts[i].rotations = [...preset.rots]; rotEditIndex = null; renderParts(); writeJson(); }
+    if (preset) { model.parts[i].rotations = copyRots(preset.rots); rotEditIndex = null; renderParts(); writeJson(); }
   });
   tb.querySelectorAll(".rot-edit-ok").forEach(el => el.onclick = () => {
     const input = tb.querySelector(".rot-edit-input");
@@ -939,7 +944,7 @@ function parseRotationText(text) {
   if (!Number.isFinite(step) || step <= 0 || step > 360) throw new Error("각도 간격은 0보다 크고 360 이하여야 합니다");
   return stepList(step);
 }
-$("rot").innerHTML = ROT_PRESETS.map(o => `<option value="${o.key}">${o.label}</option>`).join("") +
+$("rot").innerHTML = ROT_PRESETS.map(o => `<option value="${o.key}">${o.key === "free" ? "최적 (자유 회전)" : o.label}</option>`).join("") +
   `<option value="custom">${ROT_CUSTOM_LABEL}…</option>`;
 $("rot").value = "r180";
 $("rot-apply").onclick = () => {
@@ -948,7 +953,7 @@ $("rot-apply").onclick = () => {
     rots = $("rot").value === "custom" ? parseRotationText($("rot-custom").value)
                                        : ROT_PRESETS.find(o => o.key === $("rot").value).rots;
   } catch (e) { showBanner("bad", "회전 값을 확인하세요", [e.message]); return; }
-  model.parts.forEach(p => p.rotations = [...rots]);
+  model.parts.forEach(p => p.rotations = copyRots(rots));
   renderParts(); writeJson();
 };
 function updateRotPreview() {
@@ -1343,7 +1348,7 @@ function renderProgress(st) {
     frac = limit ? Math.min(1, (st.elapsed || 0) / limit) : 1;
   }
   if (st.state === "stopping") label = "중지하는 중…";
-  const maxRot = runInput ? Math.max(0, ...runInput.parts.map(q => (q.rotations || []).length)) : 0;
+  const maxRot = runInput ? Math.max(0, ...runInput.parts.map(q => Array.isArray(q.rotations) ? q.rotations.length : 0)) : 0;
   const hint = p.stage !== "optimize" && maxRot >= 12 ? `회전 ${maxRot}가지를 시험하고 있어 오래 걸릴 수 있습니다` : "";
   box.className = "run-progress " + (st.result && p.stage === "optimize" ? "slim" : "big");
   box.innerHTML = `<div class="rp-label">${esc(label)}</div>

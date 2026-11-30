@@ -37,7 +37,7 @@ def build_column(prep: PreparedPart, sheet: Sheet, width: float, cache: NfpCache
     placed: list[_Placed] = []
     while True:
         best = None
-        for rot in prep.part.rotations:
+        for rot in (prep.part.auto_rotations or prep.part.rotations):
             comp = _rotated_comp(prep, rot)
             cb = bbox(comp)
             ifp = ifp_rect(sheet.width, sheet.height, m, comp)
@@ -134,7 +134,8 @@ def pattern_layout(preps: list[PreparedPart], sheets: list[Sheet], config: Confi
     expanded = [(s, i) for s, i in _expand(sheets) if s.group == prep.part.group]
     if not expanded:
         return None
-    widest = max(bbox(_rotated_comp(prep, r))[2] - bbox(_rotated_comp(prep, r))[0] for r in prep.part.rotations)
+    widest = max(bbox(_rotated_comp(prep, r))[2] - bbox(_rotated_comp(prep, r))[0]
+                 for r in (prep.part.auto_rotations or prep.part.rotations))
 
     # 원판 종류마다 열 폭 후보별 무늬 (열, 간격, 열의 오른쪽 끝)
     patterns: dict[tuple, list] = {}
@@ -159,7 +160,8 @@ def pattern_layout(preps: list[PreparedPart], sheets: list[Sheet], config: Confi
             if w >= usable:
                 break
         # 지그재그 열: 회전 순서 × 엇갈림 폭
-        rot_orders = {(a, b) for a in prep.part.rotations for b in prep.part.rotations}
+        cand = prep.part.auto_rotations or prep.part.rotations  # 자유 회전은 세운 방향 4개만 (24×24 조합은 너무 느림)
+        rot_orders = {(a, b) for a in cand for b in cand}
         step = widest * ZIGZAG_SPAN / ZIGZAG_STEPS
         for rots in sorted(rot_orders):
             for i in range(-ZIGZAG_STEPS, ZIGZAG_STEPS + 1):

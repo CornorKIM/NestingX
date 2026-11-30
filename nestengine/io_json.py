@@ -117,8 +117,8 @@ def validate_input(data: dict) -> list[str]:
             if not isinstance(q, int) or q < 1 or q > 999:
                 errors.append(f"parts[{pid}]: quantity는 1~999 정수여야 합니다")
             rots = p.get("rotations", [0.0])
-            if not isinstance(rots, list) or not rots:
-                errors.append(f"parts[{pid}]: rotations가 비어 있습니다")
+            if rots != "free" and (not isinstance(rots, list) or not rots):
+                errors.append(f"parts[{pid}]: rotations가 비어 있습니다 (각도 목록 또는 \"free\")")
             pr = p.get("priority", 2)
             if not isinstance(pr, int) or isinstance(pr, bool) or pr not in (1, 2, 3):
                 errors.append(f"parts[{pid}]: priority는 1(높음)·2(보통)·3(낮음) 중 하나여야 합니다")
@@ -174,18 +174,28 @@ def parse_input(data: dict) -> tuple[list[Part], list[Sheet], Config]:
     if errors:
         raise NestInputError(errors)
 
-    parts = [
-        Part(
+    def rotations_of(p, outer):
+        """(rotations, auto_rotations) — "free"면 모양에서 후보 각을 만든다 (결정적: 체커도 같은 목록)."""
+        if p.get("rotations") == "free":
+            from .rotation_candidates import free_rotations
+            auto, every = free_rotations(outer)
+            return every, auto
+        return tuple(float(r) for r in p.get("rotations", [0.0])), None
+
+    parts = []
+    for p in data["parts"]:
+        outer = ensure_ccw(_as_ring(p["outer"]))
+        rots, auto = rotations_of(p, outer)
+        parts.append(Part(
             id=str(p["id"]),
-            outer=ensure_ccw(_as_ring(p["outer"])),
+            outer=outer,
             holes=tuple(ensure_cw(_as_ring(h)) for h in (p.get("holes") or [])),
             quantity=p.get("quantity", 1),
-            rotations=tuple(float(r) for r in p.get("rotations", [0.0])),
+            rotations=rots,
             group=p.get("group"),
             priority=p.get("priority", 2),
-        )
-        for p in data["parts"]
-    ]
+            auto_rotations=auto,
+        ))
     sheets = [
         Sheet(
             id=str(s["id"]),

@@ -19,7 +19,7 @@ from .model import NestResult
 from .nfp import NfpCache, ifp_rect
 from .offset import prepare_part
 from .pattern import pattern_layout
-from .placement import PlacementOutcome, _auto_rotations, _rotated_comp, place_all
+from .placement import PlacementOutcome, _rotated_comp, auto_rotations_of, place_all
 
 
 class _StopNesting(Exception):
@@ -158,11 +158,11 @@ def _precompute_nfps(preps, cache: NfpCache, pool=None, should_stop=None, on_pro
         reps.setdefault(pr.shape or pr.part.id, pr)
     tasks = []
     for a in reps.values():
-        ra = _auto_rotations(list(a.part.rotations))
+        ra = auto_rotations_of(a.part)
         for b in reps.values():
             if a.part.group != b.part.group:
                 continue
-            rb = _auto_rotations(list(b.part.rotations))
+            rb = auto_rotations_of(b.part)
             for rel in sorted({round((y - x) % 360.0, 6) for x in ra for y in rb}):
                 key = ("nfp", a.shape or a.part.id, b.shape or b.part.id, rel)
                 if key not in cache._store:
@@ -262,7 +262,9 @@ def nest(
     instances = [prep_by_id[p.id] for p in parts for _ in range(p.quantity)]
     instances.sort(key=lambda pr: (pr.part.priority, -pr.area))
     # 회전 유전자 선택지: 허용 회전 + '자동'(None = 놓을 때 허용 회전을 모두 겨룸)
-    allowed = [tuple(pr.part.rotations) + ((None,) if len(pr.part.rotations) > 1 else ())
+    # 자유 회전 파트도 후보는 세운 방향 4개 — 다른 파트와 같이 '자동'(None)을 하나 더 둔다
+    allowed = [tuple(pr.part.rotations) + ((None,)
+                                           if len(pr.part.rotations) > 1 else ())
                for pr in instances]
     priority_of = [pr.part.priority for pr in instances]
     has_priority = len(set(priority_of)) > 1

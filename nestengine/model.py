@@ -17,6 +17,7 @@ class Part:
     rotations: tuple[float, ...] = (0.0,)
     group: str | None = None  # 두께·재료 그룹 — 같은 group의 원판에만 놓인다
     priority: int = 2         # 1 높음 · 2 보통 · 3 낮음 — 높은 파트를 먼저(앞쪽 원판에) 놓는다
+    auto_rotations: tuple[float, ...] | None = None  # '최적(자유 회전)': 첫 배치가 겨룰 각 (rotations는 전체 후보)
 
 
 @dataclass(frozen=True)
