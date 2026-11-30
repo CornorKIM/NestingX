@@ -81,6 +81,7 @@ class App:
         self.proc = None
         self.input: dict | None = None
         self.state = "idle"  # idle | running | stopping | done | error
+        self.progress: dict | None = None  # 계산 단계 (진행 막대)
         self.result: dict | None = None
         self.check: list[str] | None = None
         self.remnants: list[dict] = []  # 원판별 남는 영역 (완료 후)
@@ -145,6 +146,7 @@ class App:
             "cutpath": self.cutpath,
             "runs": self._run_summaries(),
             "run_id": self.run_id,
+            "progress": self.progress,
         }
 
     # -- 제어 --------------------------------------------------------------
@@ -157,6 +159,7 @@ class App:
             self.job += 1
             job = self.job
             self.input = data
+            self.progress = None
             self.result, self.check, self.errors = None, None, []
             self.remnants, self.cutpath = [], None
             self.started, self.finished = time.monotonic(), None
@@ -286,6 +289,7 @@ class App:
                     self.state, self.errors = "error", e.errors
                     self.finished = time.monotonic()
                     return
+                self.progress = getattr(proc, "stage", None)
                 if update is not None:
                     self.result = update
                 final = proc.final_result

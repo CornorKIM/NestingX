@@ -460,3 +460,20 @@ def test_sheet_count_zero_means_as_many_as_needed():
     assert sheets[0].count == 7
     data["sheets"][0]["count"] = -1
     assert validate_input(data)
+
+
+def test_status_has_progress(base_url):
+    data = json.loads(json.dumps(PRESETS["직사각형 연속 배치"]))
+    data["config"]["time_limit_s"] = 1
+    _post(base_url + "/api/start", data)
+    seen, deadline = [], time.monotonic() + 30
+    while time.monotonic() < deadline:
+        st = json.loads(_get(base_url + "/api/status")[2])
+        seen.append(st.get("progress"))
+        if st["state"] == "done":
+            break
+        time.sleep(0.1)
+    assert any(isinstance(p, dict) and "stage" in p for p in seen)
+    # 새 실행을 시작하면 이전 진행 정보는 지운다
+    _post(base_url + "/api/start", data)
+    assert json.loads(_get(base_url + "/api/status")[2])["progress"] is None

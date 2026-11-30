@@ -96,3 +96,15 @@ def test_worker_engine_uses_parallel_pool_and_stops(monkeypatch):
         time.sleep(0.1)
     result = eng.stop()
     assert gen >= 3 and result["generation"] >= 3
+
+
+def test_worker_reports_stage():
+    data = copy.deepcopy(DATA)
+    data["config"]["time_limit_s"] = 1
+    eng = SubprocessEngine(python_exe=sys.executable)
+    eng.start(data)
+    deadline = time.monotonic() + 20
+    while eng.final_result is None and time.monotonic() < deadline:
+        eng.poll()
+        time.sleep(0.05)
+    assert eng.stage is not None and eng.stage["stage"] in {"place", "optimize"}

@@ -125,6 +125,7 @@ def main() -> None:
             data,
             progress_cb=lambda d: emit({"type": "progress", "result": d}),
             should_stop=stop.is_set,
+            stage_cb=lambda d: emit({"type": "stage", **d}),
         )
         emit({"type": "final", "result": result})
     except NestInputError as e:
@@ -153,6 +154,7 @@ class SubprocessEngine:
         self._stderr: deque[str] = deque(maxlen=30)
         self._final: dict | None = None
         self._last_progress: dict | None = None
+        self.stage: dict | None = None  # 마지막 계산 단계 {"stage", "done", "total"} (진행 막대용)
         self._errors: list[str] | None = None
         self._eof = False
 
@@ -209,7 +211,9 @@ class SubprocessEngine:
                 self._eof = True
                 break
             kind = msg.get("type")
-            if kind == "progress":
+            if kind == "stage":
+                self.stage = {k: msg.get(k) for k in ("stage", "done", "total")}
+            elif kind == "progress":
                 self._last_progress = msg["result"]
             elif kind == "final":
                 self._final = msg["result"]
