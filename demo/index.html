@@ -56,7 +56,16 @@
   .lic.bad .lic-fill { background: var(--bad); }
   .lic.bad .lic-text b { color: var(--bad); }
 
-  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, 400px) 1fr; gap: 12px; padding: 12px 16px; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--left-w, 400px) 12px minmax(0, 1fr); padding: 12px 16px; }
+  /* 끌어서 크기 조절하는 경계 (더블클릭: 원래대로) */
+  .split-v, .split-h { position: relative; }
+  .split-v { cursor: col-resize; }
+  .split-h { cursor: row-resize; }
+  .split-v::after, .split-h::after { content: ""; position: absolute; border-radius: 2px; background: transparent; }
+  .split-v::after { top: 0; bottom: 0; left: 5px; width: 3px; }
+  .split-h::after { left: 0; right: 0; top: 2px; height: 3px; }
+  .split-v:hover::after, .split-h:hover::after, .split-v.on::after, .split-h.on::after { background: var(--accent); }
+  body.resizing, body.resizing * { user-select: none; }
 
   /* 왼쪽 패널 */
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
@@ -91,6 +100,15 @@
   td select { padding: 0 2px; }
   td input[type=number] { -moz-appearance: textfield; text-align: right; }
   td input[type=number]::-webkit-inner-spin-button, td input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  /* 파트 표: 칸 폭 고정 · 제목과 값 가운데 · 크기는 한 줄 → 줄 높이와 칸이 모두 맞게 */
+  table.parts { table-layout: fixed; }
+  table.parts th { text-align: center; }
+  table.parts > tbody > tr:not(.inner-sum):not(.rot-edit) > td { text-align: center; height: 32px; }
+  table.parts > tbody > tr:not(.inner-sum):not(.rot-edit) > td.name { text-align: left; max-width: none; }
+  table.parts td.num { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.parts td select, table.parts td input { width: 100%; }
+  table.parts td input[type=number] { text-align: center; }
+  table.parts button.x { padding: 0; width: 22px; }
   table.sheets th:nth-child(1), table.sheets th:nth-child(2) { width: 23%; }
   table.sheets th:nth-child(3), table.sheets th:nth-child(4), table.sheets th:nth-child(5) { width: 16%; }
   td.empty { color: var(--muted); text-align: center; padding: 14px 8px; }
@@ -138,10 +156,11 @@
   .act-sub { display: flex; justify-content: flex-end; gap: 4px; }
 
   /* 오른쪽 */
-  .right { display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 8px; min-height: 0; min-width: 0; }
+  .right { display: grid; grid-template-rows: auto auto auto minmax(120px, 1fr) 7px auto; gap: 8px; min-height: 0; min-width: 0; }
   /* 결과 기록 줄이 비어 숨겨져도 그림이 넓은 줄(1fr)에 오도록 자리를 고정 */
   .right > .canvas-wrap { grid-row: 4; }
-  .right > :last-child { grid-row: 5; }
+  .right > .split-h { grid-row: 5; margin: -4px 0; }
+  .right > .bottom { grid-row: 6; min-height: 0; overflow: auto; }
   .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: var(--panel);
            border: 1px solid var(--line); border-radius: 8px; }
   .stat { padding: 8px 12px; border-right: 1px solid var(--line-soft); min-width: 0; }
@@ -189,9 +208,10 @@
 
   @media (max-width: 760px) {
     body { overflow: auto; height: auto; }
-    main { grid-template-columns: minmax(0, 1fr); }
+    main { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .split-v, .split-h { display: none; }
     .panel { max-height: none; }
-    .right { grid-template-rows: auto auto auto 60vh auto; }
+    .right { grid-template-rows: auto auto auto 60vh 0 auto; }
     .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .stat:nth-child(3) { border-right: none; }
     .lic { min-width: 0; flex: 1; }
@@ -257,8 +277,9 @@
           <input id="rot-custom" type="text" placeholder="예: 30  또는  0, 90, 135">
           <div class="hint" id="rot-preview"></div>
         </div>
-        <table>
-          <thead><tr><th>이름</th><th>크기 (mm)</th><th style="width:88px">회전</th><th style="width:58px" title="높은 파트를 먼저(앞쪽 원판에) 놓고, 공간이 모자라면 낮은 파트가 빠집니다">우선</th><th style="width:56px">수량</th><th></th></tr></thead>
+        <table class="parts">
+          <colgroup><col><col style="width:82px"><col style="width:74px"><col style="width:58px"><col style="width:44px"><col style="width:26px"></colgroup>
+          <thead><tr><th>이름</th><th>크기 (mm)</th><th>회전</th><th title="높은 파트를 먼저(앞쪽 원판에) 놓고, 공간이 모자라면 낮은 파트가 빠집니다">우선</th><th>수량</th><th></th></tr></thead>
           <tbody id="parts-body"></tbody>
         </table>
       </div>
@@ -337,6 +358,7 @@
       </div>
     </div>
   </section>
+  <div class="split-v" id="split-v" title="끌어서 왼쪽 패널 폭 조절 · 더블클릭: 원래대로"></div>
 
   <section class="right">
     <div class="stats">
@@ -354,7 +376,8 @@
         <button id="zoom-in" title="확대">＋</button><button id="zoom-out" title="축소">−</button><button id="zoom-fit" title="전체 보기">맞춤</button>
       </div>
     </div>
-    <div>
+    <div class="split-h" id="split-h" title="끌어서 그림 높이 조절 · 더블클릭: 원래대로"></div>
+    <div class="bottom" id="bottom">
       <div class="pick-info" id="pick-info"></div>
       <div class="tabs" id="tabs"></div>
       <div class="unplaced" id="unplaced"></div>
@@ -1810,6 +1833,42 @@ $("cv").addEventListener("mousemove", (e) => {
   $("cv").title = hit ? hit.text : "";
 });
 window.addEventListener("resize", draw);
+
+// ---- 영역 크기 조절: 왼쪽 패널 폭, 그림 아래 영역 높이 (이 PC의 브라우저에 기억) ----
+const LAYOUT_KEY = "nestkit.layout";
+let layout = (() => { try { return JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {}; } catch (e) { return {}; } })();
+function saveLayout() { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) { /* 기억 못 해도 동작 */ } }
+function applyLayout() {
+  const main = document.querySelector("main");
+  if (layout.leftW) main.style.setProperty("--left-w", `${layout.leftW}px`); else main.style.removeProperty("--left-w");
+  $("bottom").style.height = layout.bottomH ? `${layout.bottomH}px` : "";
+  requestAnimationFrame(draw);
+}
+function dragSplit(el, onMove, reset) {
+  el.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    el.classList.add("on"); document.body.classList.add("resizing");
+    const move = (ev) => { onMove(ev); applyLayout(); };
+    const up = () => {
+      el.classList.remove("on"); document.body.classList.remove("resizing");
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      saveLayout();
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  });
+  el.addEventListener("dblclick", () => { reset(); saveLayout(); applyLayout(); });
+}
+dragSplit($("split-v"), (e) => {
+  const left = document.querySelector("main > .panel").getBoundingClientRect().left;
+  layout.leftW = Math.round(Math.max(300, Math.min(e.clientX - left - 6, window.innerWidth - 480)));
+}, () => { delete layout.leftW; });
+dragSplit($("split-h"), (e) => {
+  const end = document.querySelector("main > .right").getBoundingClientRect().bottom;
+  const top = $("canvas-wrap").getBoundingClientRect().top;
+  layout.bottomH = Math.round(Math.max(36, Math.min(end - e.clientY - 4, end - top - 140)));
+}, () => { delete layout.bottomH; });
+applyLayout();
 
 // ================= 시작 =================
 (async () => {
