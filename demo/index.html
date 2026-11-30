@@ -139,6 +139,9 @@
 
   /* 오른쪽 */
   .right { display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 8px; min-height: 0; min-width: 0; }
+  /* 결과 기록 줄이 비어 숨겨져도 그림이 넓은 줄(1fr)에 오도록 자리를 고정 */
+  .right > .canvas-wrap { grid-row: 4; }
+  .right > :last-child { grid-row: 5; }
   .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: var(--panel);
            border: 1px solid var(--line); border-radius: 8px; }
   .stat { padding: 8px 12px; border-right: 1px solid var(--line-soft); min-width: 0; }
@@ -156,7 +159,10 @@
   .canvas-wrap { position: relative; min-height: 0; background: var(--panel); border: 1px solid var(--line);
                  border-radius: 8px; overflow: hidden; }
   .canvas-wrap.drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
-  canvas { width: 100%; height: 100%; display: block; }
+  canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  .zoom { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; opacity: 0.9; }
+  .zoom button { height: 26px; min-width: 28px; padding: 0 8px; font-size: 12px; background: var(--panel); }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
   .tabs button { height: 26px; font-weight: 500; padding: 0 10px; font-size: 12px; }
   .tabs button.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
@@ -339,7 +345,11 @@
     </div>
     <div id="banner" class="banner idle">파트와 원판을 정하고 [시작]을 누르세요.</div>
     <div id="runs" class="runs"></div>
-    <div class="canvas-wrap" id="canvas-wrap"><canvas id="cv"></canvas></div>
+    <div class="canvas-wrap" id="canvas-wrap"><canvas id="cv"></canvas>
+      <div class="zoom" title="휠: 확대·축소 · 끌기: 이동 · 더블클릭: 맞춤">
+        <button id="zoom-in" title="확대">＋</button><button id="zoom-out" title="축소">−</button><button id="zoom-fit" title="전체 보기">맞춤</button>
+      </div>
+    </div>
     <div>
       <div class="tabs" id="tabs"></div>
       <div class="unplaced" id="unplaced"></div>
@@ -1203,7 +1213,7 @@ $("start").addEventListener("click", async () => {
   const body = await r.json();
   if (r.status === 403) { showBanner("bad", "사용할 수 없습니다", body.errors); await loadLicense(); return; }
   if (r.status !== 200) { showBanner("bad", "입력이 올바르지 않습니다", body.errors); return; }
-  runInput = input; currentSheet = null; followResult = true; cuts = {};
+  runInput = input; currentSheet = null; followResult = true; cuts = {}; viewKey = null;
   render(body);
   startPolling();
 });
@@ -1325,7 +1335,7 @@ function renderRuns(st) {
                                                body: JSON.stringify({id: Number(b.dataset.id)})});
     const body = await r.json();
     if (r.status !== 200) { showBanner("bad", "결과를 고르지 못했습니다", body.errors); return; }
-    runInput = body.input; cuts = {}; currentSheet = null; followResult = true;
+    runInput = body.input; cuts = {}; currentSheet = null; followResult = true; viewKey = null;
     render(body);
   });
 }
@@ -1477,6 +1487,47 @@ function violatingLabels() {
   return set;
 }
 function getCss(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+// ---- 확대·축소·이동: 맞춤 보기 위에 덧씌우는 변환 (화면점 = k × 맞춤점 + (dx, dy)) ----
+let view = {k: 1, dx: 0, dy: 0};
+let viewKey = null;       // 보기를 맞춘 화면(탭) — 바뀌면 맞춤 보기로
+let dragMoved = false;    // 방금 끌어서 이동했으면 이어지는 클릭은 무시
+const ZOOM_MIN = 1, ZOOM_MAX = 40;
+function toScreen([x, y]) { return [view.k * x + view.dx, view.k * y + view.dy]; }
+function fromScreen([x, y]) { return [(x - view.dx) / view.k, (y - view.dy) / view.k]; }
+function resetView() { view = {k: 1, dx: 0, dy: 0}; draw(); }
+function zoomAt(mx, my, factor) {
+  const k = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, view.k * factor));
+  const f = k / view.k;
+  view = k === 1 ? {k: 1, dx: 0, dy: 0} : {k, dx: mx - (mx - view.dx) * f, dy: my - (my - view.dy) * f};
+  draw();
+}
+function canvasPoint(e) { const r = $("cv").getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+$("cv").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const [x, y] = canvasPoint(e);
+  zoomAt(x, y, e.deltaY < 0 ? 1.2 : 1 / 1.2);
+}, {passive: false});
+let dragFrom = null;
+$("cv").addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  dragFrom = {x: e.clientX, y: e.clientY, dx: view.dx, dy: view.dy};
+  dragMoved = false;
+});
+window.addEventListener("mousemove", (e) => {
+  if (!dragFrom) return;
+  const mx = e.clientX - dragFrom.x, my = e.clientY - dragFrom.y;
+  if (!dragMoved && Math.hypot(mx, my) < 4) return;
+  dragMoved = true; $("cv").classList.add("dragging");
+  view.dx = dragFrom.dx + mx; view.dy = dragFrom.dy + my;
+  draw();
+});
+window.addEventListener("mouseup", () => { dragFrom = null; $("cv").classList.remove("dragging"); });
+$("cv").addEventListener("dblclick", resetView);
+$("zoom-fit").onclick = resetView;
+$("zoom-in").onclick = () => { const w = $("canvas-wrap"); zoomAt(w.clientWidth / 2, w.clientHeight / 2, 1.5); };
+$("zoom-out").onclick = () => { const w = $("canvas-wrap"); zoomAt(w.clientWidth / 2, w.clientHeight / 2, 1 / 1.5); };
+
 function draw() {
   const cv = $("cv"), wrap = cv.parentElement;
   const dpr = window.devicePixelRatio || 1;
@@ -1485,6 +1536,7 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const W = wrap.clientWidth, H = wrap.clientHeight;
   ctx.clearRect(0, 0, W, H);
+  if (currentSheet !== viewKey) { viewKey = currentSheet; view = {k: 1, dx: 0, dy: 0}; }
   if (currentSheet === PREVIEW) { drawPreview(ctx, W, H); return; }
   if (!runInput || !status || !status.result || !currentSheet) return;
 
@@ -1495,28 +1547,32 @@ function draw() {
   const pad = 28;
   const scale = Math.min((W - pad * 2) / sheet.width, (H - pad * 2) / sheet.height);
   const ox = (W - sheet.width * scale) / 2, oy = (H + sheet.height * scale) / 2;
-  const tx = ([x, y]) => [ox + x * scale, oy - y * scale];  // 원점 좌하단
+  const tx = ([x, y]) => toScreen([ox + x * scale, oy - y * scale]);  // 원점 좌하단, 확대 반영
+  const zs = scale * view.k;  // 화면에서 1 mm의 길이
+  const rectMm = (x0, y0, x1, y1) => {  // mm 사각형 → 화면 [x, y, w, h]
+    const [ax, ay] = tx([x0, y1]), [bx, by] = tx([x1, y0]);
+    return [ax, ay, bx - ax, by - ay];
+  };
 
   ctx.fillStyle = getCss("--sheet"); ctx.strokeStyle = getCss("--sheet-line"); ctx.lineWidth = 1.5;
-  ctx.fillRect(ox, oy - sheet.height * scale, sheet.width * scale, sheet.height * scale);
-  ctx.strokeRect(ox, oy - sheet.height * scale, sheet.width * scale, sheet.height * scale);
+  ctx.fillRect(...rectMm(0, 0, sheet.width, sheet.height));
+  ctx.strokeRect(...rectMm(0, 0, sheet.width, sheet.height));
   const m = sheet.margin || 0;
   if (m > 0) {
     ctx.setLineDash([4, 4]); ctx.strokeStyle = "#c3c7ce";
-    ctx.strokeRect(ox + m * scale, oy - (sheet.height - m) * scale,
-                   (sheet.width - 2 * m) * scale, (sheet.height - 2 * m) * scale);
+    ctx.strokeRect(...rectMm(m, m, sheet.width - m, sheet.height - m));
     ctx.setLineDash([]);
   }
   ctx.fillStyle = getCss("--muted"); ctx.font = "11px Segoe UI, Malgun Gothic";
-  ctx.fillText(`${sheet.id}  ${sheet.width} × ${sheet.height} mm · 테두리 여유 ${m} mm`, ox, oy - sheet.height * scale - 8);
+  const [lx0, ly0] = tx([0, sheet.height]);
+  ctx.fillText(`${sheet.id}  ${sheet.width} × ${sheet.height} mm · 테두리 여유 ${m} mm`, lx0, ly0 - 8);
 
   const rc = cutOf(currentSheet), re_ = remnantEntry(currentSheet);
   if (rc && re_ && rc.side !== "none" && !cutCheck(re_, rc).error) {
     const r = cutCheck(re_, rc);
     const [x0, y0] = rc.side === "right" ? [rc.cut_at, 0] : [0, rc.cut_at];
-    const [ax, ay] = tx([x0, y0 + (rc.side === "right" ? sheet.height : sheet.height - rc.cut_at)]);
     ctx.fillStyle = "rgba(37, 99, 235, 0.07)";
-    ctx.fillRect(ax, ay, (sheet.width - x0) * scale, (sheet.height - y0) * scale);
+    ctx.fillRect(...rectMm(x0, y0, sheet.width, sheet.height));
     ctx.setLineDash([8, 5]); ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.5;
     ctx.beginPath();
     const [p0, p1] = rc.side === "right" ? [[rc.cut_at, 0], [rc.cut_at, sheet.height]] : [[0, rc.cut_at], [sheet.width, rc.cut_at]];
@@ -1544,8 +1600,8 @@ function draw() {
     ctx.strokeStyle = isBad ? getCss("--bad") : "#475569"; ctx.lineWidth = isBad ? 2 : 1;
     ctx.stroke();
     if (part.pockets && part.pockets.length)
-      drawPockets(ctx, {pockets: part.pockets.map(pk => ({...pk, ring: transform(pk.ring, pl.rotation, pl.x, pl.y)}))}, tx, scale);
-    if (scale * 20 > 14) {
+      drawPockets(ctx, {pockets: part.pockets.map(pk => ({...pk, ring: transform(pk.ring, pl.rotation, pl.x, pl.y)}))}, tx, zs);
+    if (zs * 20 > 14) {
       const xs = transform(part.outer, pl.rotation, pl.x, pl.y);
       const cx = xs.reduce((a, p) => a + p[0], 0) / xs.length, cy = xs.reduce((a, p) => a + p[1], 0) / xs.length;
       const [lx, ly] = tx([cx, cy]);
@@ -1610,7 +1666,7 @@ function drawPreview(ctx, W, H) {
   previewHits = [];
   for (const [b, lx, ly] of pos) {
     // 파트 좌표(y 위쪽)를 화면(y 아래쪽)으로: 파트 bbox 위쪽이 상자 위쪽에 오도록 뒤집는다.
-    const tx = ([px, py]) => [ox + (lx + px - b.minx) * scale, oy + (ly + (b.h - (py - b.miny))) * scale];
+    const tx = ([px, py]) => toScreen([ox + (lx + px - b.minx) * scale, oy + (ly + (b.h - (py - b.miny))) * scale]);
     ctx.beginPath();
     for (const ring of [b.p.outer, ...(b.p.holes || [])]) {
       ring.map(tx).forEach(([qx, qy], i) => i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy));
@@ -1618,14 +1674,16 @@ function drawPreview(ctx, W, H) {
     }
     ctx.fillStyle = colorFor(b.p.id); ctx.fill("evenodd");
     ctx.strokeStyle = "#475569"; ctx.lineWidth = 1; ctx.stroke();
-    drawPockets(ctx, b.p, tx, scale);
+    drawPockets(ctx, b.p, tx, scale * view.k);
     if (innerHi && model.parts[innerHi.part] === b.p) {
       ctx.beginPath();
       innerHi.ring.map(tx).forEach(([qx, qy], i) => i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy));
       ctx.closePath(); ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 3; ctx.stroke();
     }
     const holes = (b.p.holes || []).length + (b.p.pockets || []).length;
-    previewHits.push({x0: ox + lx * scale, y0: oy + ly * scale, x1: ox + (lx + b.w) * scale, y1: oy + (ly + b.h) * scale,
+    const [hx0, hy0] = toScreen([ox + lx * scale, oy + ly * scale]);
+    const [hx1, hy1] = toScreen([ox + (lx + b.w) * scale, oy + (ly + b.h) * scale]);
+    previewHits.push({x0: hx0, y0: hy0, x1: hx1, y1: hy1,
                       text: `${b.p.id} · ${fmt(b.w)} × ${fmt(b.h)} mm${holes ? ` · ${innerSummary(b.p)}` : ""} · 수량 ${b.p.quantity ?? 1}`});
   }
 }
