@@ -486,3 +486,20 @@ def test_body_keys_differ_between_addin_sessions(bridge):
     b = bridge.FusionBridge(types.SimpleNamespace(), runner=None)
     assert a._new_key() != b._new_key()
     assert a._new_key() != a._new_key()
+
+
+class FakeBody:
+    def __init__(self, name):
+        self.name = name
+        self.isValid = True
+
+
+def test_select_component_body_uses_assembly_token(bridge, monkeypatch):
+    """컴포넌트 안 바디: 원본(native)은 Fusion이 선택을 거부 → 어셈블리 문맥 토큰으로 찾은 것을 선택."""
+    native, proxy = FakeBody("부품A바디"), FakeBody("부품A바디")
+    fb, sel = _select_bridge(bridge, monkeypatch, [], {"tok-native": native, "tok-proxy": proxy})
+    monkeypatch.setattr(sys.modules["adsk.fusion"], "BRepBody",
+                        types.SimpleNamespace(cast=lambda e: e if isinstance(e, FakeBody) else None), raising=False)
+    src = {"kind": "fusion", "key": "old-session-key", "token": "tok-native", "select_token": "tok-proxy"}
+    assert fb._select(src) == {"selected": 1}
+    assert sel.items == [proxy]

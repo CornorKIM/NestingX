@@ -145,7 +145,11 @@ class FusionBridge:
             return {"selected": 0}
         ent = None
         if source.get("kind") == "fusion":
-            ent = self._resolve(source)
+            # 컴포넌트 안 바디는 원본(native)을 선택할 수 없어 어셈블리 문맥 토큰을 먼저 쓴다
+            ent = next((b for b in (adsk.fusion.BRepBody.cast(e) for e in
+                                    self._design().findEntityByToken(source["select_token"])) if b),
+                       None) if source.get("select_token") else None
+            ent = ent or self._resolve(source)
         elif source.get("kind") == "sketch":
             ent = self._resolve_sketch(source)
         if not ent:
@@ -300,6 +304,8 @@ class FusionBridge:
         return (q.x, q.y, q.z)
 
     def _body_to_part(self, body: adsk.fusion.BRepBody, face: adsk.fusion.BRepFace | None) -> dict:
+        # Fusion 화면 선택은 어셈블리 문맥(프록시)으로만 된다 — 원본으로 바꾸기 전에 토큰을 남겨 둔다.
+        select_token = body.entityToken if body.assemblyContext else ""
         # 어셈블리 문맥(프록시)은 컴포넌트 고유 좌표로 통일 — 투영과 복사가 같은 좌표계를 쓰게 한다.
         if body.assemblyContext:
             body = body.nativeObject
@@ -355,6 +361,7 @@ class FusionBridge:
                 "kind": "fusion", "key": key, "token": body.entityToken,
                 "frame": frame.to_dict(), "minx": minx, "miny": miny, "thickness_mm": thickness_mm,
                 "material": body.material.name if body.material else "",
+                **({"select_token": select_token} if select_token else {}),
             },
         }
         errors = validate_input({"parts": [part], "sheets": [{"id": "s", "width": 1e9, "height": 1e9}],
