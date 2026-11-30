@@ -225,13 +225,29 @@ def _rotation_tiers(prep: PreparedPart, gene_rot: float | None) -> list[list[flo
     gene_rot = None('자동'): 허용 회전을 모두 겨뤄 가장 좋은 자리를 고른다 — 같은 파트를 180° 돌려
     벽돌처럼 맞물리게 하는 데 쓴다 (첫 배치와 GA의 한 선택지).
     """
-    allowed = list(prep.part.rotations)
+    allowed = _auto_rotations(list(prep.part.rotations))
     if gene_rot is None:
         return [allowed]
-    if gene_rot in allowed:
+    if gene_rot in prep.part.rotations:
         rest = [r for r in allowed if r != gene_rot]
         return [[gene_rot], rest] if rest else [[gene_rot]]
     return [allowed]
+
+
+AUTO_ROTATION_LIMIT = 8  # 허용 회전이 이보다 많으면 '자동'은 4방향만 겨룬다
+
+
+def _auto_rotations(allowed: list[float]) -> list[float]:
+    """'자동' 회전 후보. 회전이 촘촘하면(5° 간격 72가지 등) 0·90·180·270°에 가장 가까운 허용 각 4개만 —
+    모두 겨루면 첫 배치가 15분 넘게 걸렸다. 세밀한 각은 GA가 유전자로 골라 시험한다."""
+    if len(allowed) <= AUTO_ROTATION_LIMIT:
+        return allowed
+    picked: list[float] = []
+    for target in (0.0, 90.0, 180.0, 270.0):
+        best = min(allowed, key=lambda r: min(abs(r - target) % 360, 360 - abs(r - target) % 360))
+        if best not in picked:
+            picked.append(best)
+    return picked
 
 
 def _bundle_key(slot_box, comp_box):

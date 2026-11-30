@@ -129,3 +129,19 @@ def test_gap_respected():
     outcome, data = _run([(part, 2)], Sheet(id="s1", width=100, height=100), cfg)
     assert len(outcome.placements) == 2
     assert check_result(data, {"generation": 0, "utilization": 0, "placements": [vars(p) for p in outcome.placements], "unplaced": []}) == []
+
+
+def test_auto_rotation_uses_four_directions_when_many_allowed():
+    """회전이 촘촘하면(5° 간격 72가지) '자동'은 0·90·180·270°만 — 첫 배치가 15분 넘게 걸리던 문제."""
+    from nestengine.model import Part
+    from nestengine.offset import prepare_part
+    from nestengine.placement import _rotation_tiers
+
+    many = Part(id="m", outer=[(0, 0), (10, 0), (10, 5), (0, 5)], rotations=[float(a) for a in range(0, 360, 5)])
+    prep = prepare_part(many, 1.0)
+    assert _rotation_tiers(prep, None) == [[0.0, 90.0, 180.0, 270.0]]
+    assert _rotation_tiers(prep, 35.0) == [[35.0], [0.0, 90.0, 180.0, 270.0]]  # GA가 고른 세밀한 각은 그대로
+    odd = Part(id="o", outer=many.outer, rotations=[float(a) for a in range(3, 360, 7)])  # 0·90… 이 없음
+    assert _rotation_tiers(prepare_part(odd, 1.0), None) == [[3.0, 87.0, 178.0, 269.0]]  # 가장 가까운 각
+    few = Part(id="f", outer=many.outer, rotations=[0.0, 45.0, 90.0, 135.0, 180.0])
+    assert _rotation_tiers(prepare_part(few, 1.0), None) == [[0.0, 45.0, 90.0, 135.0, 180.0]]  # 8개 이하는 그대로
