@@ -162,6 +162,9 @@ class NfpCache:
         self.hits = 0
         self.misses = 0
 
+    def put(self, key: tuple, value: list[Ring]) -> None:
+        self._store[key] = value
+
     def get(self, key: tuple, compute: Callable[[], list[Ring]]) -> list[Ring]:
         if key in self._store:
             self.hits += 1

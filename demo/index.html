@@ -1335,6 +1335,7 @@ function renderProgress(st) {
   const limit = Number((runInput && runInput.config && runInput.config.time_limit_s) || 0);
   let label = "계산 준비 중", frac = 0;
   if (p.stage === "prepare") { label = `형상 준비 중 · 파트 ${p.done} / ${p.total}`; frac = p.total ? p.done / p.total : 0; }
+  else if (p.stage === "precompute") { label = `계산 준비 중 · 모양 조합 ${p.done} / ${p.total}`; frac = p.total ? p.done / p.total : 0; }
   else if (p.stage === "place") { label = `첫 배치 중 · 파트 ${p.done} / ${p.total}`; frac = p.total ? p.done / p.total : 0; }
   else if (p.stage === "optimize") {
     const left = limit - (st.elapsed || 0);

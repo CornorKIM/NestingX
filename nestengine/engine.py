@@ -6,6 +6,8 @@ import json
 import logging
 import multiprocessing as mp
 import os
+import pickle
+import tempfile
 import threading
 import time
 from typing import Callable
@@ -17,7 +19,7 @@ from .model import NestResult
 from .nfp import NfpCache, ifp_rect
 from .offset import prepare_part
 from .pattern import pattern_layout
-from .placement import PlacementOutcome, place_all
+from .placement import PlacementOutcome, _auto_rotations, _rotated_comp, place_all
 
 
 class _StopNesting(Exception):
@@ -67,8 +69,22 @@ def _pool_init(instances, sheets, config, priority_of, deadline_wall) -> None:
               has_priority=len(set(priority_of)) > 1, deadline=deadline_wall, cache=NfpCache())
 
 
+def _pool_nfp(item):
+    """미리 계산: (캐시 열쇠, 고정 외곽, 움직이는 외곽) → (열쇠, NFP)."""
+    from .nfp import nfp
+    key, fixed, moving = item
+    return key, nfp(fixed, moving)
+
+
 def _pool_eval(item) -> PlacementOutcome:
-    order, rotations = item
+    order, rotations, cache_path = item
+    if cache_path and _W.get("cache_path") != cache_path:  # 부모가 모은 NFP를 한 번 불러와 나눠 쓴다
+        try:
+            with open(cache_path, "rb") as f:
+                _W["cache"]._store.update(pickle.load(f))
+        except OSError:
+            pass
+        _W["cache_path"] = cache_path
     if _W["has_priority"]:
         order = sorted(order, key=lambda i: _W["priority_of"][i])
     deadline = _W["deadline"]
@@ -126,6 +142,54 @@ def _to_dict(generation: int, outcome: PlacementOutcome) -> dict:
         NestResult(generation, outcome.utilization, outcome.placements, outcome.unplaced,
                    outcome.used_utilization)
     )
+
+
+PRECOMPUTE_MAX_TASKS = 8000  # 모양 쌍 × 상대 회전이 이보다 많으면 미리 계산하지 않고 필요할 때 계산
+
+
+def _precompute_nfps(preps, cache: NfpCache, pool=None, should_stop=None, on_progress=None) -> int:
+    """모양 쌍 × '자동' 회전 상대각의 NFP를 미리 계산해 cache에 넣는다 (같은 모양은 한 번만).
+
+    pool(_LazyPool)이 준비되면 여러 프로세스로 나누고, 준비 전에는 이 프로세스에서 하나씩.
+    첫 배치·GA가 쓰는 NFP가 미리 차 있으면 배치 한 번이 수십 초에서 1~2초로 준다.
+    """
+    reps = {}
+    for pr in preps:
+        reps.setdefault(pr.shape or pr.part.id, pr)
+    tasks = []
+    for a in reps.values():
+        ra = _auto_rotations(list(a.part.rotations))
+        for b in reps.values():
+            if a.part.group != b.part.group:
+                continue
+            rb = _auto_rotations(list(b.part.rotations))
+            for rel in sorted({round((y - x) % 360.0, 6) for x in ra for y in rb}):
+                key = ("nfp", a.shape or a.part.id, b.shape or b.part.id, rel)
+                if key not in cache._store:
+                    tasks.append((key, list(a.comp_outer), _rotated_comp(b, rel)))
+    total = len(tasks)
+    if not total or total > PRECOMPUTE_MAX_TASKS:
+        return 0
+    stop = should_stop or (lambda: False)
+    report = on_progress or (lambda d, t: None)
+    done = 0
+    from .nfp import nfp
+    while tasks and (pool is None or pool.ready() is None):
+        if stop():
+            return done
+        key, fixed, moving = tasks.pop()
+        cache.put(key, nfp(fixed, moving))
+        done += 1
+        report(done, total)
+    if tasks:
+        for key, rings in pool.ready().imap_unordered(_pool_nfp, tasks, chunksize=4):
+            cache.put(key, rings)
+            done += 1
+            if done % 10 == 0 or done == total:
+                report(done, total)
+            if stop():
+                break
+    return done
 
 
 SHAPE_TOL = 0.005  # mm — 이보다 덜 다르면 같은 모양 (체커 간격 허용오차 0.01mm보다 작게)
@@ -210,6 +274,7 @@ def nest(
     # 풀은 기준선을 계산하는 동안 뜬다
     pool = _LazyPool(n_workers, instances, sheets, config, priority_of, deadline) if n_workers else None
     user_stop = should_stop or (lambda: False)
+    cache_path = None  # GA 동시 평가 프로세스가 불러올 NFP 파일
 
     def hard_stop() -> bool:
         return user_stop() or time.monotonic() >= deadline
@@ -233,7 +298,7 @@ def nest(
             return out
         if hard_stop() and best:
             raise _StopNesting()
-        res = pool.ready().map_async(_pool_eval, items, chunksize=1)
+        res = pool.ready().map_async(_pool_eval, [(o, r, cache_path) for o, r in items], chunksize=1)
         while not res.ready():
             res.wait(0.05)
             if user_stop():  # 기한은 각 프로세스가 스스로 지킨다 (남은 파트를 미배치로 끝냄)
@@ -263,6 +328,9 @@ def nest(
     # (중지 요청은 기준선 계산 중에도 인스턴스 단위로 반영된다: FR-3.6)
     # 배열 시간은 보지 않는다 — 시간이 모자라 파트가 미배치로 남지 않게 첫 배치는 끝까지 마친다.
     try:
+        if pool is not None:
+            _precompute_nfps(list(prep_by_id.values()), cache, pool, user_stop,
+                             lambda d, t: stage("precompute", d, t))
         baseline = place_all(
             instances, list(range(len(instances))), [None if None in a else a[0] for a in allowed], sheets, config, cache,
             should_stop=user_stop, on_placed=lambda d, t: stage("place", d, t),
@@ -283,6 +351,13 @@ def nest(
         if hard_stop():
             return _to_dict(0, floor["outcome"])
 
+        if pool is not None:
+            try:
+                fd, cache_path = tempfile.mkstemp(prefix="nestkit_nfp_", suffix=".pkl")
+                with os.fdopen(fd, "wb") as f:
+                    pickle.dump(cache._store, f, protocol=pickle.HIGHEST_PROTOCOL)
+            except OSError:
+                cache_path = None
         try:
             gens, ga_best = run_ga(
                 len(instances), allowed, evaluate, config,
@@ -297,6 +372,11 @@ def nest(
     finally:
         if pool is not None:
             pool.close()
+        if cache_path:
+            try:
+                os.remove(cache_path)
+            except OSError:
+                pass
 
 
 # ---------------------------------------------------------------------------

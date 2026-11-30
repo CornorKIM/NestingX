@@ -158,3 +158,38 @@ def test_identical_copies_share_nfp_cache():
     assign_shape_ids(preps)
     ids = [pr.shape for pr in preps]
     assert ids[0] == ids[1] == ids[2] and ids[3] != ids[0]
+
+
+def test_precompute_covers_every_nfp_the_baseline_needs():
+    """미리 계산한 NFP만으로 첫 배치가 끝난다 (배치 중 새 NFP 계산 없음)."""
+    from nestengine.engine import _precompute_nfps, assign_shape_ids
+    from nestengine.io_json import parse_input
+    from nestengine.nfp import NfpCache
+    from nestengine.offset import prepare_part
+    from nestengine.placement import place_all
+
+    data = _copy()
+    parts, sheets, config = parse_input(data)
+    preps = {p.id: prepare_part(p, config.effective_gap / 2) for p in parts}
+    assign_shape_ids(list(preps.values()))
+    instances = [preps[p.id] for p in parts for _ in range(p.quantity)]
+    instances.sort(key=lambda pr: -pr.area)
+    cache = NfpCache()
+    done = []
+    n = _precompute_nfps(list(preps.values()), cache, pool=None, on_progress=lambda d, t: done.append((d, t)))
+    assert n > 0 and done[-1] == (n, n)
+    before = set(cache._store)
+    place_all(instances, list(range(len(instances))), [None] * len(instances), sheets, config, cache)
+    assert not [k for k in set(cache._store) - before if k[0] == "nfp"]
+
+
+def test_parallel_run_precomputes_and_optimizes(monkeypatch):
+    monkeypatch.setenv("NESTKIT_WORKERS", "2")
+    data = _copy()
+    data["config"]["time_limit_s"] = 6
+    seen = []
+    result = nest(data, stage_cb=seen.append)
+    stages = {ev["stage"] for ev in seen}
+    assert "precompute" in stages
+    assert result["generation"] >= 1  # 미리 계산한 NFP를 나눠 써서 GA가 실제로 돈다
+    assert check_result(data, result) == []
