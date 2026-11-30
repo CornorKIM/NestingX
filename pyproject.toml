@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nestengine"
+version = "0.1.0"
+description = "True-shape 2D nesting engine (Fusion-independent core)"
+requires-python = ">=3.11"
+dependencies = ["pyclipper"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+import = ["ezdxf", "svgelements"]
+admin = ["openpyxl", "pyinstaller"]
+
+[tool.setuptools.packages.find]
+include = ["nestengine*", "nestimport*", "nestexport*", "nestfusion*", "nestlicense*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: long-running benchmark tests"]
+# 테스트 임시 폴더(%TEMP%\pytest-of-<사용자>): 통과한 테스트 것은 바로 지우고, 실패한 것만 최근 1회분 남긴다
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1

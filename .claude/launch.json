@@ -1,0 +1,27 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "nest-demo",
+      "runtimeExecutable": ".venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "demo\\server.py",
+        "--no-browser"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "nest-demo-sandbox",
+      "runtimeExecutable": ".venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "demo\\server.py",
+        "--no-browser",
+        "--port",
+        "8790",
+        "--sandbox",
+        "C:\\Users\\ghkim\\AppData\\Local\\Temp\\nestkit-sandbox"
+      ],
+      "port": 8790
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+import threading
+import time
+
+import pytest
+
+from nestengine.checker import check_result
+from nestengine.engine import EngineProcess, nest
+from nestengine.io_json import NestInputError
+
+DATA = {
+    "parts": [
+        {"id": f"p{i}", "outer": [[0, 0], [s, 0], [s, s], [0, s]], "quantity": q, "rotations": [0, 90]}
+        for i, (s, q) in enumerate([(45, 2), (40, 2), (35, 2), (30, 1), (25, 2), (20, 1)])
+    ],
+    "sheets": [{"id": "s1", "width": 200, "height": 200, "count": 2, "margin": 0}],
+    "config": {"tool_diameter": 6.0, "extra_gap": 0.0, "time_limit_s": 10, "seed": 5, "population": 10},
+}
+
+
+def _copy():
+    import copy
+
+    return copy.deepcopy(DATA)
+
+
+def test_nest_end_to_end():
+    data = _copy()
+    result = nest(data)
+    assert result["unplaced"] == []
+    assert result["utilization"] > 0
+    assert check_result(data, result) == []
+
+
+def test_invalid_input_raises():
+    with pytest.raises(NestInputError) as exc:
+        nest({})
+    assert exc.value.errors
+
+
+def test_too_big_part_rejected():
+    data = _copy()
+    data["parts"][0]["outer"] = [[0, 0], [300, 0], [300, 300], [0, 300]]
+    data["sheets"] = [{"id": "s1", "width": 100, "height": 100, "count": 1}]
+    with pytest.raises(NestInputError) as exc:
+        nest(data)
+    assert any(e.startswith("too_big:") for e in exc.value.errors)
+
+
+def test_time_limit_respected():
+    data = _copy()
+    data["config"]["time_limit_s"] = 2
+    t0 = time.monotonic()
+    nest(data)
+    assert time.monotonic() - t0 < 4
+
+
+def test_progress_cb_schema():
+    data = _copy()
+    data["config"]["time_limit_s"] = 2
+    seen = []
+    nest(data, progress_cb=seen.append)
+    assert seen
+    for d in seen:
+        assert {"generation", "utilization", "placements", "unplaced"} <= set(d)
+
+
+def test_stop_returns_best_within_2s():
+    data = _copy()
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    t0 = time.monotonic()
+    result = nest(data, should_stop=stop.is_set)
+    elapsed_after_stop = time.monotonic() - t0 - 0.5
+    assert elapsed_after_stop <= 2.0
+    assert check_result(data, result) == []
+
+
+def test_stop_latency_large_quantity():
+    """대량(200 인스턴스) 기준선 계산 중에도 중지는 2초 내 반환 (리뷰 I1)."""
+    data = {
+        "parts": [
+            {"id": f"q{i}", "outer": [[0, 0], [30 + i, 0], [30 + i, 25], [0, 25]],
+             "quantity": 20, "rotations": [0, 90]}
+            for i in range(10)
+        ],
+        "sheets": [{"id": "s1", "width": 1000, "height": 500, "count": 5, "margin": 0}],
+        "config": {"tool_diameter": 4.0, "time_limit_s": 60, "seed": 2},
+    }
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    t0 = time.monotonic()
+    result = nest(data, should_stop=stop.is_set)
+    elapsed_after_stop = time.monotonic() - t0 - 0.5
+    assert elapsed_after_stop <= 2.0
+    assert check_result(data, result) == []
+
+
+def test_engine_process_roundtrip():
+    proc = EngineProcess()
+    proc.start(_copy())
+    progress = None
+    deadline = time.monotonic() + 15
+    while progress is None and time.monotonic() < deadline:
+        progress = proc.poll()
+        if progress is None:
+            time.sleep(0.05)
+    assert progress is not None
+    t0 = time.monotonic()
+    final = proc.stop()
+    assert time.monotonic() - t0 <= 2.0
+    assert check_result(_copy(), final) == []
+    assert not proc.is_alive()

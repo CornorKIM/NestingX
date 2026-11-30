@@ -1,0 +1,355 @@
+"""엔진 오케스트레이션 — nest() 동기 실행과 EngineProcess(별도 프로세스) 래퍼."""
+
+from __future__ import annotations
+
+import json
+import logging
+import multiprocessing as mp
+import os
+import threading
+import time
+from typing import Callable
+
+from .ga import run_ga
+from .geometry import rotate_deg
+from .io_json import NestInputError, parse_input, result_to_dict
+from .model import NestResult
+from .nfp import NfpCache, ifp_rect
+from .offset import prepare_part
+from .pattern import pattern_layout
+from .placement import PlacementOutcome, place_all
+
+
+class _StopNesting(Exception):
+    pass
+
+
+def _prefer_pattern(pattern: PlacementOutcome | None, other: PlacementOutcome, sheet_width: float = 0.0) -> bool:
+    """엔진 우선순위 ① 원판 한 장에 최대한 많이 → ② 규칙적 배열 → ③ 잔재.
+
+    열 무늬 배치(규칙적)가 ①(미배치·원판 장수·마지막 원판에 남는 양)에서 같거나 나으면 고른다 —
+    잔재(③)가 조금 덜 남더라도 반듯한 배열이 먼저다.
+    """
+    if pattern is None:
+        return False
+    return pattern.fitness[:4] <= other.fitness[:4]
+
+
+# ---------------------------------------------------------------------------
+# GA 개체 동시 평가 (A3) — 파트가 많을수록 배치 한 번이 비싸므로 한 세대를 여러 프로세스에 나눈다
+# ---------------------------------------------------------------------------
+
+PARALLEL_MIN_INSTANCES = 8    # 이보다 적으면 프로세스를 띄우는 비용이 더 크다
+MAX_WORKERS = 8
+POOL_GRACE_S = 3.0   # 기한이 지나도 동시 평가가 안 끝나면 이만큼 더 기다린 뒤 지금까지의 최선으로 끝낸다
+
+_W: dict = {}
+
+
+def worker_count(n_instances: int, population: int) -> int:
+    """동시 평가 프로세스 수 (0 = 이 프로세스에서 차례로). 환경변수 NESTKIT_WORKERS로 고정 가능."""
+    env = os.environ.get("NESTKIT_WORKERS", "").strip()
+    if env:
+        try:
+            n = int(env)
+        except ValueError:
+            n = 0
+    elif n_instances < PARALLEL_MIN_INSTANCES:
+        return 0
+    else:
+        n = min(MAX_WORKERS, (os.cpu_count() or 1) - 2)   # Fusion 화면이 버벅이지 않게 두 개는 남긴다
+    n = min(n, population)
+    return n if n >= 2 else 0
+
+
+def _pool_init(instances, sheets, config, priority_of, deadline_wall) -> None:
+    _W.update(instances=instances, sheets=sheets, config=config, priority_of=priority_of,
+              has_priority=len(set(priority_of)) > 1, deadline=deadline_wall, cache=NfpCache())
+
+
+def _pool_eval(item) -> PlacementOutcome:
+    order, rotations = item
+    if _W["has_priority"]:
+        order = sorted(order, key=lambda i: _W["priority_of"][i])
+    deadline = _W["deadline"]
+    return place_all(_W["instances"], order, rotations, _W["sheets"], _W["config"], _W["cache"],
+                     should_stop=lambda: time.time() >= deadline)
+
+
+def _open_pool(n: int, instances, sheets, config, priority_of, deadline: float):
+    """deadline은 이 프로세스의 time.monotonic() 기준 — 다른 프로세스용으로 벽시계 시각으로 바꿔 넘긴다."""
+    try:
+        ctx = mp.get_context("spawn")
+        wall = time.time() + (deadline - time.monotonic())
+        return ctx.Pool(n, initializer=_pool_init, initargs=(instances, sheets, config, priority_of, wall))
+    except Exception:  # noqa: BLE001 — 프로세스를 못 띄우면 차례로 평가
+        logging.getLogger("nestkit").exception("동시 평가 프로세스를 만들지 못함")
+        return None
+
+
+class _LazyPool:
+    """풀을 백그라운드 스레드에서 만든다 — Windows에서 프로세스를 띄우는 데 수 초가 걸려도
+    기준선 계산·진행 보고·중지가 막히지 않게. 준비되기 전에는 ready()가 None."""
+
+    def __init__(self, n: int, *args) -> None:
+        self._pool = None
+        self._closed = False
+        self._lock = threading.Lock()
+        self._thread = threading.Thread(target=self._open, args=(n, *args), name="NestKitPool")
+        self._thread.start()
+
+    def _open(self, n: int, *args) -> None:
+        pool = _open_pool(n, *args)
+        with self._lock:
+            if not self._closed:
+                self._pool = pool
+                return
+        if pool is not None:  # 이미 끝났으면 바로 정리
+            pool.terminate()
+            pool.join()
+
+    def ready(self):
+        with self._lock:
+            return self._pool
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            pool, self._pool = self._pool, None
+        if pool is not None:
+            pool.terminate()
+            pool.join()
+
+
+def _to_dict(generation: int, outcome: PlacementOutcome) -> dict:
+    return result_to_dict(
+        NestResult(generation, outcome.utilization, outcome.placements, outcome.unplaced,
+                   outcome.used_utilization)
+    )
+
+
+def nest(
+    data: dict,
+    progress_cb: Callable[[dict], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+) -> dict:
+    parts, sheets, config = parse_input(data)
+    half = config.effective_gap / 2.0
+    prep_by_id = {p.id: prepare_part(p, half) for p in parts}
+
+    # 실행 전 검증: 어떤 시트/회전에도 들어가지 않는 파트
+    too_big = [
+        f"too_big:{p.id}"
+        for p in parts
+        if not any(
+            ifp_rect(s.width, s.height, s.margin, rotate_deg(prep_by_id[p.id].comp_outer, r))
+            is not None
+            for s in sheets
+            if s.group == p.group
+            for r in p.rotations
+        )
+    ]
+    if too_big:
+        raise NestInputError(too_big)
+
+    # quantity 전개, 우선순위(높음 먼저) → 면적 내림차순 (GA 항등 순열 = 탐욕 배치 순서)
+    instances = [prep_by_id[p.id] for p in parts for _ in range(p.quantity)]
+    instances.sort(key=lambda pr: (pr.part.priority, -pr.area))
+    # 회전 유전자 선택지: 허용 회전 + '자동'(None = 놓을 때 허용 회전을 모두 겨룸)
+    allowed = [tuple(pr.part.rotations) + ((None,) if len(pr.part.rotations) > 1 else ())
+               for pr in instances]
+    priority_of = [pr.part.priority for pr in instances]
+    has_priority = len(set(priority_of)) > 1
+
+    cache = NfpCache()
+    widest_sheet = max(s.width for s in sheets)
+    deadline = time.monotonic() + config.time_limit_s
+    n_workers = worker_count(len(instances), max(4, config.population))
+    # 풀은 기준선을 계산하는 동안 뜬다
+    pool = _LazyPool(n_workers, instances, sheets, config, priority_of, deadline) if n_workers else None
+    user_stop = should_stop or (lambda: False)
+
+    def hard_stop() -> bool:
+        return user_stop() or time.monotonic() >= deadline
+
+    best: dict = {}
+
+    def evaluate(order: list[int], rotations: list[float]) -> PlacementOutcome:
+        if hard_stop() and best:
+            raise _StopNesting()
+        if has_priority:
+            # 우선순위가 높은 파트를 항상 먼저 놓는다 — 같은 우선순위 안에서만 GA 순서를 따른다
+            order = sorted(order, key=lambda i: priority_of[i])
+        return place_all(instances, order, rotations, sheets, config, cache, should_stop=hard_stop)
+
+    def evaluate_batch(items):
+        out = []
+        while items and pool.ready() is None:  # 풀이 아직 안 떴으면 이 프로세스에서 하나씩
+            out.append(evaluate(*items[0]))
+            items = items[1:]
+        if not items:
+            return out
+        if hard_stop() and best:
+            raise _StopNesting()
+        res = pool.ready().map_async(_pool_eval, items, chunksize=1)
+        while not res.ready():
+            res.wait(0.05)
+            if user_stop():  # 기한은 각 프로세스가 스스로 지킨다 (남은 파트를 미배치로 끝냄)
+                raise _StopNesting()
+            if time.monotonic() > deadline + POOL_GRACE_S:  # 작업 프로세스가 뜨지 못하는 등 응답이 없으면
+                raise _StopNesting()
+        return out + res.get()
+
+    floor: dict = {}   # 기준선·열 무늬 중 고른 것 — GA가 이보다 나을 때만 바꾼다
+
+    def pick(outcome: PlacementOutcome) -> PlacementOutcome:
+        f = floor.get("outcome")
+        if f is None:
+            return outcome
+        if floor.get("pattern") and _prefer_pattern(f, outcome, widest_sheet):
+            return f
+        return outcome if outcome.fitness < f.fitness else f
+
+    def on_gen(gen: int, outcome: PlacementOutcome) -> None:
+        chosen = pick(outcome)
+        best["gen"], best["outcome"] = gen, chosen
+        if progress_cb:
+            progress_cb(_to_dict(gen, chosen))
+
+    # 세대 0: 탐욕(항등 순열) 기준선 — 중지 시에도 항상 결과가 있도록 먼저 계산
+    # (중지 요청은 기준선 계산 중에도 인스턴스 단위로 반영된다: FR-3.6)
+    try:
+        baseline = place_all(
+            instances, list(range(len(instances))), [None if None in a else a[0] for a in allowed], sheets, config, cache,
+            should_stop=hard_stop,
+        )
+        floor["outcome"] = baseline
+        # 같은 파트만 있으면 열 무늬 배치(한 열을 ㄱ·ㄴ으로 쌓고 반복)도 만들어 비교
+        try:
+            pattern = None if hard_stop() else pattern_layout(instances, sheets, config, cache)
+        except Exception:  # noqa: BLE001 — 무늬 배치 실패는 기준선으로
+            pattern = None
+        if _prefer_pattern(pattern, baseline, widest_sheet):
+            floor.update(outcome=pattern, pattern=True)
+        best["gen"], best["outcome"] = 0, floor["outcome"]
+        if progress_cb:
+            progress_cb(_to_dict(0, floor["outcome"]))
+        if hard_stop():
+            return _to_dict(0, floor["outcome"])
+
+        try:
+            gens, ga_best = run_ga(
+                len(instances), allowed, evaluate, config,
+                on_generation=on_gen, should_stop=hard_stop, deadline=deadline,
+                evaluate_batch=evaluate_batch if pool is not None else None,
+            )
+            final_gen, final_outcome = gens, pick(ga_best)
+        except _StopNesting:
+            final_gen, final_outcome = best["gen"], best["outcome"]
+
+        return _to_dict(final_gen, final_outcome)
+    finally:
+        if pool is not None:
+            pool.close()
+
+
+# ---------------------------------------------------------------------------
+# 프로세스 분리 래퍼 (Windows spawn 호환: 워커는 모듈 최상위 함수)
+# ---------------------------------------------------------------------------
+
+
+def _worker(input_json: str, conn) -> None:
+    data = json.loads(input_json)
+    stop_flag = {"v": False}
+
+    def should_stop() -> bool:
+        while conn.poll():
+            msg = conn.recv()
+            if msg == "stop":
+                stop_flag["v"] = True
+        return stop_flag["v"]
+
+    def progress(d: dict) -> None:
+        conn.send({"type": "progress", "result": d})
+
+    try:
+        result = nest(data, progress_cb=progress, should_stop=should_stop)
+        conn.send({"type": "final", "result": result})
+    except NestInputError as e:
+        conn.send({"type": "error", "errors": e.errors})
+    except Exception as e:  # noqa: BLE001 — 프로세스 경계: 원문 전달
+        conn.send({"type": "error", "errors": [f"internal:{e!r}"]})
+    finally:
+        conn.close()
+
+
+class EngineProcess:
+    """애드인(M2)이 사용할 별도 프로세스 실행기."""
+
+    def __init__(self) -> None:
+        self._proc: mp.Process | None = None
+        self._conn = None
+        self._final: dict | None = None
+        self._last_progress: dict | None = None
+
+    def start(self, data: dict) -> None:
+        ctx = mp.get_context("spawn")
+        self._conn, child = ctx.Pipe(duplex=True)
+        self._proc = ctx.Process(target=_worker, args=(json.dumps(data), child), daemon=True)
+        self._proc.start()
+        child.close()
+
+    def _drain(self, timeout: float = 0.0) -> None:
+        if self._conn is None:
+            return
+        try:
+            while self._conn.poll(timeout):
+                msg = self._conn.recv()
+                timeout = 0.0
+                if msg["type"] == "progress":
+                    self._last_progress = msg["result"]
+                elif msg["type"] == "final":
+                    self._final = msg["result"]
+                elif msg["type"] == "error":
+                    raise NestInputError(msg["errors"])
+        except (EOFError, BrokenPipeError, OSError):
+            pass
+
+    def poll(self) -> dict | None:
+        """새 진행/최종 결과 dict 또는 None."""
+        before = (self._last_progress, self._final)
+        self._drain()
+        if self._final is not None and self._final is not before[1]:
+            return self._final
+        if self._last_progress is not None and self._last_progress is not before[0]:
+            return self._last_progress
+        return None
+
+    def stop(self) -> dict:
+        """중지 요청 후 최종(최량) 결과 반환 (≤2초 목표)."""
+        if self._conn is not None and self._final is None:
+            try:
+                self._conn.send("stop")
+            except (BrokenPipeError, OSError):
+                pass
+            deadline = time.monotonic() + 2.0
+            while self._final is None and time.monotonic() < deadline:
+                self._drain(timeout=0.1)
+        if self._proc is not None:
+            self._proc.join(timeout=1.0)
+            if self._proc.is_alive():
+                self._proc.terminate()
+                self._proc.join(timeout=1.0)
+        if self._final is not None:
+            return self._final
+        if self._last_progress is not None:
+            return self._last_progress
+        raise RuntimeError("엔진이 결과를 반환하지 못했습니다")
+
+    @property
+    def final_result(self) -> dict | None:
+        """프로세스가 보낸 최종 결과 (아직 없으면 None)."""
+        return self._final
+
+    def is_alive(self) -> bool:
+        return self._proc is not None and self._proc.is_alive()

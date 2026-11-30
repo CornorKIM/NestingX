@@ -1,0 +1,1668 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NestKit</title>
+<style>
+  /* 왼쪽: 설정 패널(구역별 카드 없이 구분선) + 아래 고정 실행 버튼 / 오른쪽: 결과 요약 → 도면 → 원판 탭·잔재 */
+  :root {
+    --bg: #eef1f4; --panel: #ffffff; --line: #d7dce2; --line-soft: #eceff3; --text: #1b2129; --muted: #67717d;
+    --accent: #0a6fc2; --accent-soft: #e6f0fa; --ok: #15803d; --ok-bg: #e8f6ec; --bad: #b91c1c; --bad-bg: #fdecec;
+    --warn: #a16207; --warn-bg: #fdf6e3; --sheet: #fbfaf6; --sheet-line: #8a8f98; --field: #ffffff;
+    --r: 6px; --h: 30px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 13px/1.45 "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+         background: var(--bg); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
+
+  /* 머리띠 */
+  header { padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+           display: flex; align-items: center; gap: 10px; flex: none; }
+  .brand { position: relative; }
+  .brand > button { height: auto; border: none; background: none; padding: 2px 4px; display: flex; align-items: center; gap: 4px; }
+  .brand h1 { font-size: 16px; margin: 0; letter-spacing: .01em; }
+  .brand h1 b { color: var(--accent); }
+  .brand .caret { color: var(--muted); font-size: 10px; }
+  .brand .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); display: none; }
+  .brand.warn .dot { display: inline-block; }
+  .brand.bad .dot { display: inline-block; background: var(--bad); }
+  /* 사용 기간: NestKit을 누르면 펼침 */
+  .lic-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; width: 300px; background: var(--panel);
+             border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(20, 30, 45, .12);
+             padding: 10px 12px; display: grid; gap: 6px; }
+  .lic-pop .hint { line-height: 1.5; }
+  /* 안내: 머리띠 오른쪽 */
+  .notice { margin-left: auto; position: relative; display: flex; align-items: center; gap: 6px; max-width: min(560px, 60vw);
+            font-size: 12.5px; padding: 4px 6px 4px 10px; border-radius: 999px; min-height: 26px; }
+  .notice:empty { display: none; }
+  .notice.ok { background: var(--ok-bg); color: var(--ok); }
+  .notice.bad { background: var(--bad-bg); color: var(--bad); }
+  .notice.idle { background: var(--accent-soft); color: var(--accent); }
+  .notice .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .notice button { height: 20px; padding: 0 6px; font-size: 11.5px; font-weight: 500; border: none; background: transparent; color: inherit; }
+  .notice button:hover { text-decoration: underline; }
+  .notice .drop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: min(460px, 80vw); max-height: 50vh; overflow: auto;
+                  margin: 0; padding: 8px 12px 8px 26px; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+                  border-radius: 8px; box-shadow: 0 6px 20px rgba(20, 30, 45, .12); display: grid; gap: 3px; }
+  header .spacer { margin-left: auto; }
+  .lic { min-width: 0; }
+  .lic-text { display: flex; justify-content: space-between; gap: 14px; font-size: 12px; color: var(--muted); }
+  .lic-text b { color: var(--text); font-weight: 600; }
+  .lic-track { height: 5px; margin-top: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .lic-fill { height: 100%; width: 0; border-radius: 3px; background: var(--accent); }
+  .lic.warn .lic-fill { background: var(--warn); }
+  .lic.bad .lic-fill { background: var(--bad); }
+  .lic.bad .lic-text b { color: var(--bad); }
+
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, 400px) 1fr; gap: 12px; padding: 12px 16px; }
+
+  /* 왼쪽 패널 */
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+           display: flex; flex-direction: column; min-height: 0; }
+  .scroll { overflow: auto; flex: 1; min-height: 0; }
+  .sec { padding: 12px 14px 14px; border-bottom: 1px solid var(--line-soft); display: grid; gap: 8px; }
+  .sec:last-child { border-bottom: none; }
+  .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .sec h2 { font-size: 13px; margin: 0; font-weight: 700; }
+  .sec h2 small, .sec-head small { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .sub { font-size: 12px; color: var(--muted); }
+
+  label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 3px; }
+  select, input, textarea { width: 100%; font: inherit; height: var(--h); padding: 0 8px; border: 1px solid var(--line);
+                            border-radius: var(--r); background: var(--field); color: var(--text); }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  input:disabled { background: var(--line-soft); color: var(--muted); }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .hint { font-size: 11.5px; color: var(--muted); }
+  .note { font-size: 12px; padding: 6px 8px; border-radius: var(--r); }
+  .note.ok { background: var(--ok-bg); color: var(--ok); }
+  .note.bad { background: var(--bad-bg); color: var(--bad); }
+  .note ul { margin: 4px 0 0; padding-left: 16px; }
+  .note:empty { display: none; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 3px 4px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  td.name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td input, td select { height: 26px; padding: 0 5px; font-size: 12px; }
+  td select { padding: 0 2px; }
+  td input[type=number] { -moz-appearance: textfield; text-align: right; }
+  td input[type=number]::-webkit-inner-spin-button, td input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  table.sheets th:nth-child(1), table.sheets th:nth-child(2) { width: 23%; }
+  table.sheets th:nth-child(3), table.sheets th:nth-child(4), table.sheets th:nth-child(5) { width: 16%; }
+  td.empty { color: var(--muted); text-align: center; padding: 14px 8px; }
+  tr.inner-sum td { font-size: 11px; color: var(--muted); padding-top: 0; }
+  tr.inner-sum button { margin-left: 6px; }
+  .inner-list { max-height: 220px; overflow-y: auto; margin-top: 4px; }
+  .inner-item { display: flex; gap: 6px; align-items: center; font-size: 12px; padding: 2px 4px; border-radius: 4px; }
+  .inner-item:hover, .inner-item.hi { background: var(--bad-bg); }
+  .inner-item .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inner-item select { width: auto; }
+  .inner-item input[type=number] { width: 64px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  button { font: inherit; font-weight: 600; height: var(--h); padding: 0 10px; border-radius: var(--r);
+           border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; white-space: nowrap; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.small { height: 26px; font-size: 12px; font-weight: 500; padding: 0 8px; }
+  button.x { height: 24px; padding: 0 7px; font-weight: 500; color: var(--muted); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  button.outline { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  button.link { height: auto; border: none; background: none; color: var(--muted); font-weight: 500; font-size: 12px; padding: 2px 4px; }
+  button.link:hover:not(:disabled) { color: var(--accent); }
+  button.confirm, button.link.confirm { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
+  button:disabled { opacity: .45; cursor: default; }
+  .tools, .lib-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .lib-row select { flex: 1; min-width: 0; }
+  .lib-row input:not([type=checkbox]):not([type=file]) { flex: 1; min-width: 0; }
+  label.check { display: flex; gap: 6px; align-items: center; color: var(--text); margin: 0; font-size: 13px; cursor: pointer; }
+  label.check input { width: auto; height: auto; }
+  .opts { padding-left: 22px; }
+  .rem-title { font-size: 12px; color: var(--muted); }
+  .groups { font-size: 12px; padding: 6px 8px; border-radius: var(--r); background: var(--accent-soft); color: var(--accent); }
+  .groups:empty { display: none; }
+  .hidden { display: none !important; }
+  body:not(.fusion) .fusion-only, body:not(.fusion) .fusion-only-inline { display: none; }
+
+  /* 실행 버튼 (패널 아래 고정) */
+  .actions { padding: 10px 14px 12px; border-top: 1px solid var(--line); display: grid; gap: 6px; background: var(--panel);
+             border-radius: 0 0 8px 8px; }
+  .act-main { display: grid; grid-template-columns: 2fr 1fr; gap: 6px; }
+  .act-main button { height: 36px; font-size: 14px; }
+  .act-out { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .act-out:has(#fusion-apply.hidden) { grid-template-columns: 1fr; }
+  .act-sub { display: flex; justify-content: flex-end; gap: 4px; }
+
+  /* 오른쪽 */
+  .right { display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 8px; min-height: 0; min-width: 0; }
+  .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: var(--panel);
+           border: 1px solid var(--line); border-radius: 8px; }
+  .stat { padding: 8px 12px; border-right: 1px solid var(--line-soft); min-width: 0; }
+  .stat:last-child { border-right: none; }
+  .stat b { font-size: 19px; font-variant-numeric: tabular-nums; display: block; line-height: 1.2; }
+  .stat small { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat.key b { color: var(--accent); }
+  .banner { padding: 8px 12px; border-radius: var(--r); font-weight: 600; }
+  .banner.idle { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+  .banner.running { background: var(--warn-bg); color: var(--warn); }
+  .banner.ok { background: var(--ok-bg); color: var(--ok); }
+  .banner.bad { background: var(--bad-bg); color: var(--bad); }
+  .banner ul { margin: 6px 0 0; padding-left: 18px; font-weight: 400; font-size: 12px; }
+  .banner button { margin-left: 8px; }
+  .canvas-wrap { position: relative; min-height: 0; background: var(--panel); border: 1px solid var(--line);
+                 border-radius: 8px; overflow: hidden; }
+  .canvas-wrap.drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tabs button { height: 26px; font-weight: 500; padding: 0 10px; font-size: 12px; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .unplaced { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .unplaced:empty, .cutpath:empty { display: none; }
+  .cutpath { font-size: 12px; color: var(--ok); margin-top: 2px; }
+  .runs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; min-height: 0; }
+  .runs:empty { display: none; }
+  .runs > span { color: var(--muted); }
+  .runs button { height: 24px; font-size: 12px; padding: 0 9px; border-radius: 12px; font-weight: 500; }
+  .runs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .runs button .star { color: #d97706; }
+  .runs button.on .star { color: #fde68a; }
+  .remnant { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r);
+             background: var(--panel); font-size: 12px; display: grid; gap: 6px; }
+  .remnant select, .remnant input { width: auto; height: 26px; }
+  .remnant input { width: 90px; }
+  .remnant .size { font-size: 13px; }
+  .remnant .bad { color: var(--bad); }
+
+  @media (max-width: 760px) {
+    body { overflow: auto; height: auto; }
+    main { grid-template-columns: minmax(0, 1fr); }
+    .panel { max-height: none; }
+    .right { grid-template-rows: auto auto auto 60vh auto; }
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .stat:nth-child(3) { border-right: none; }
+    .lic { min-width: 0; flex: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand" id="brand">
+    <button id="brand-btn" title="사용 기간 보기"><h1>Nest<b>Kit</b></h1><i class="dot"></i><span class="caret">▾</span></button>
+    <div class="lic-pop hidden" id="lic-pop">
+      <div id="lic" class="lic"><div class="lic-text" id="lic-text">사용 기간을 확인하는 중…</div>
+        <div class="lic-track"><div class="lic-fill" id="lic-fill"></div></div></div>
+      <div class="hint" id="lic-detail"></div>
+    </div>
+  </div>
+  <div id="notice" class="notice"></div>
+  <button class="small hidden" id="lic-register" title="판매처에서 받은 활성화 파일(.nkey)을 고릅니다">라이선스 등록</button>
+  <input type="file" id="lic-file" accept=".nkey" class="hidden">
+</header>
+<main>
+  <section class="panel">
+    <div class="scroll">
+
+      <div class="sec">
+        <div class="sec-head"><h2>작업 파일</h2></div>
+        <div class="lib-row">
+          <input id="job-name" placeholder="작업 이름" maxlength="80">
+          <button class="small" id="job-save" title="파트·원판·설정과 지금 결과를 문서\NestKit 작업 폴더에 저장합니다">저장</button>
+        </div>
+        <div class="lib-row">
+          <select id="job-list" title="저장된 작업 (최근 것 먼저)"></select>
+          <button class="small" id="job-load">불러오기</button>
+          <button class="small" id="job-file-btn" title="다른 위치의 .nestkit 파일을 고릅니다">파일…</button>
+          <button class="small" id="job-folder" title="작업 폴더 열기">폴더</button>
+          <input type="file" id="job-file" accept=".nestkit" class="hidden">
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><h2>파트 <small id="parts-count"></small></h2>
+          <button class="link" id="parts-clear" title="파트 목록을 비웁니다">모두 지우기</button></div>
+        <div class="tools">
+          <span id="fusion-box" class="hidden" style="display:contents">
+            <button class="small outline" id="fusion-add" title="Fusion 화면에서 바디·컴포넌트·면 또는 스케치 영역·스케치 전체를 선택한 뒤 누르세요">본체·스케치 추가</button>
+          </span>
+          <button class="small" id="file-btn" title="DXF·SVG 파일을 고릅니다. 도면 위로 끌어다 놓아도 됩니다">DXF · SVG 불러오기</button>
+          <input id="file" type="file" accept=".dxf,.svg" multiple class="hidden">
+          <select id="unit" title="도면 단위" style="width:auto;height:26px;font-size:12px">
+            <option value="auto">단위 자동</option>
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+            <option value="inch">inch</option>
+          </select>
+        </div>
+        <div class="sub fusion-only" id="fusion-doc-line">작업 문서: <span id="fusion-doc"></span></div>
+        <div class="lib-row">
+          <select id="rot" title="회전 일괄 설정"></select>
+          <button class="small" id="rot-apply">모든 파트 회전 적용</button>
+        </div>
+        <div id="rot-custom-box" class="hidden">
+          <input id="rot-custom" type="text" placeholder="예: 30  또는  0, 90, 135">
+          <div class="hint" id="rot-preview"></div>
+        </div>
+        <table>
+          <thead><tr><th>이름</th><th>크기 (mm)</th><th style="width:88px">회전</th><th style="width:58px" title="높은 파트를 먼저(앞쪽 원판에) 놓고, 공간이 모자라면 낮은 파트가 빠집니다">우선</th><th style="width:56px">수량</th><th></th></tr></thead>
+          <tbody id="parts-body"></tbody>
+        </table>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><h2>원판</h2><small>mm</small></div>
+        <table class="sheets">
+          <thead><tr><th>폭</th><th>길이</th><th title="0 = 필요한 만큼">수량</th><th>여유</th><th class="fusion-only">두께</th><th></th></tr></thead>
+          <tbody id="sheets-body"></tbody>
+        </table>
+        <div class="hint">수량 0 = 무제한<span class="fusion-only-inline"> · 두께를 비우면 Fusion 바디 두께</span></div>
+        <div class="tools">
+          <button class="small" id="sheet-add">+ 원판 추가</button>
+          <button class="small" id="lib-save" title="지금 표의 원판들을 '저장된 원판' 목록에 넣습니다">☆ 즐겨찾기 등록</button>
+        </div>
+        <div class="lib-row">
+          <select id="lib-select" title="저장된 원판"></select>
+          <button class="small" id="lib-add">추가</button>
+          <button class="small" id="lib-del" title="저장된 원판 목록에서 지웁니다">삭제</button>
+        </div>
+        <div class="rem-title">남은 잔재 (네스팅 후 남는 영역을 저장한 것)</div>
+        <div class="lib-row">
+          <select id="rem-select" title="남은 잔재"></select>
+          <button class="small" id="rem-add" title="이 잔재를 원판 표에 넣습니다">추가</button>
+          <button class="small" id="rem-del" title="다 쓴 잔재를 목록에서 지웁니다">삭제</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><h2>가공</h2></div>
+        <div class="row3">
+          <div><label for="tool">공구 지름 (mm)</label><input id="tool" type="number" step="0.5" min="0"></div>
+          <div><label for="gap">파트 간격 (mm)</label><input id="gap" type="number" step="0.5" min="0"></div>
+          <div><label for="limit">배열 시간 (초)</label><input id="limit" type="number" step="1" min="1"></div>
+        </div>
+        <div class="hint" id="gap-hint"></div>
+        <label class="check" title="파트 사이를 공구 지름 하나만 띄워, 맞닿은 변을 한 번만 자르는 경로를 만듭니다 (DXF COMMON_CUT 레이어 · Fusion 스케치). 파트 간격은 쓰지 않습니다."><input type="checkbox" id="common-line"> 공통선 절단 (맞닿은 변은 한 번만)</label>
+      </div>
+
+      <div class="sec hidden" id="fusion-opts">
+        <div class="sec-head"><h2>Fusion 적용</h2></div>
+        <label class="check"><input type="checkbox" id="cam-setup" checked> Stock 생성 (개별 Stock 설정)</label>
+        <div class="row opts" id="cam-opts">
+          <div><label for="cam-type">장비 종류</label>
+            <select id="cam-type">
+              <option value="milling">밀링</option>
+              <option value="jet">레이저</option>
+            </select></div>
+          <div><label for="z-origin">스톡 원점</label>
+            <select id="z-origin">
+              <option value="top">원판 윗면</option>
+              <option value="bottom">원판 아랫면</option>
+            </select></div>
+        </div>
+        <label class="check"><input type="checkbox" id="engrave"> 파트 번호 스케치</label>
+        <div class="row opts hidden" id="engrave-opts">
+          <div><label for="engrave-h">최대 글자 높이 (mm)</label>
+            <input id="engrave-h" type="number" min="1" max="100" step="1" value="10"></div>
+          <div class="hint" style="align-self:end">재료 위에 이름·번호를 넣고, 작은 파트는 줄이거나 생략합니다.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <div class="act-main">
+        <button id="start" class="primary">시작</button>
+        <button id="stop" disabled>중지</button>
+      </div>
+      <div class="act-out">
+        <button id="fusion-apply" class="outline hidden" disabled>Fusion에 적용</button>
+        <button id="export" disabled title="원판마다 DXF 파일을 만듭니다 (문서\NestKit 내보내기)">DXF 내보내기</button>
+      </div>
+      <div class="act-sub">
+        <button id="fusion-undo" class="link hidden" title="마지막으로 적용한 결과(원판·파트·스케치·CAM 셋업)를 지웁니다">적용 되돌리기</button>
+        <button id="reset" class="link" title="파트·원판·설정·결과를 모두 처음 상태로">전체 초기화</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="right">
+    <div class="stats">
+      <div class="stat key" title="마지막 원판은 사용한 폭까지만 소모로 계산 (오른쪽 남는 부분은 재사용 가능한 잔재)"><b id="s-used">–</b><small>실사용 수율</small></div>
+      <div class="stat" title="사용한 원판 전체 면적 기준"><b id="s-util">–</b><small>전체 수율</small></div>
+      <div class="stat"><b id="s-placed">–</b><small>배치 / 전체</small></div>
+      <div class="stat"><b id="s-sheets">–</b><small>사용 원판</small></div>
+      <div class="stat"><b id="s-time">–</b><small>경과</small></div>
+      <div class="stat" title="배치 순서·회전을 바꿔 가며 찾은 횟수"><b id="s-gen">–</b><small>탐색 세대</small></div>
+    </div>
+    <div id="banner" class="banner idle">파트와 원판을 정하고 [시작]을 누르세요.</div>
+    <div id="runs" class="runs"></div>
+    <div class="canvas-wrap" id="canvas-wrap"><canvas id="cv"></canvas></div>
+    <div>
+      <div class="tabs" id="tabs"></div>
+      <div class="unplaced" id="unplaced"></div>
+      <div class="cutpath" id="cutpath"></div>
+      <div id="remnant-box"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = (n) => (Math.round(n * 10) / 10).toString();
+
+const BLANK = {
+  parts: [],
+  sheets: [{id: "원판1", width: 2440, height: 1220, count: 0, margin: 10}],
+  config: {tool_diameter: 6, extra_gap: 0, time_limit_s: 30, seed: 1},
+};
+
+// 회전 선택지 — 그 밖의 각도는 "회전 값 입력"(간격 또는 목록)
+const ROT_PRESETS = [
+  {key: "none", label: "고정", rots: [0]},
+  {key: "r90", label: "90도", rots: [0, 90, 180, 270]},
+  {key: "r180", label: "180도", rots: [0, 180]},
+];
+const ROT_CUSTOM_LABEL = "회전 각도";
+const DEFAULT_ROTS = [0, 180];   // 새로 추가하는 파트의 회전 (180도 회전)
+const PRIORITIES = [[1, "높음"], [2, "보통"], [3, "낮음"]];
+let rotEditIndex = null;  // 회전 값 입력 줄이 열린 파트 번호
+let innerEditIndex = null;  // 속 형상(관통/포켓) 지정 줄이 열린 파트 번호
+let innerHi = null;         // 미리보기에서 강조할 속 형상 {part: 번호, ring}
+let lastPocketDepth = 3;    // 새로 포켓으로 바꿀 때 기본 깊이 (mm)
+const sortedKey = (rots) => [...rots].map(Number).sort((a, b) => a - b).join(",");
+function rotKey(rots) {
+  const k = sortedKey(rots || [0]);
+  const p = ROT_PRESETS.find(p => sortedKey(p.rots) === k);
+  return p ? p.key : "custom";
+}
+
+// 사용자 설정 (%APPDATA%\NestKit\settings.json) — 가공 값, 원판 목록, 기본 두께, 단위, 저장된 원판
+let settings = {};
+let library = [];
+let remnantLib = [];     // 저장된 잔재 원판 (settings.remnants)
+let cuts = {};           // 원판 키("id#번호") → {side: right|top|none, cut_at}
+function blankModel() {
+  return {
+    parts: [],
+    sheets: clone(Array.isArray(settings.sheets) && settings.sheets.length ? settings.sheets : BLANK.sheets),
+    config: {...BLANK.config, ...(settings.config || {})},
+  };
+}
+async function postSettings() {
+  try {
+    await fetch("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"},
+                                  body: JSON.stringify({settings})});
+  } catch (e) { /* 저장 실패는 작업을 막지 않는다 */ }
+}
+async function loadSettings() {
+  try { settings = (await (await fetch("/api/settings")).json()).settings || {}; } catch (e) { settings = {}; }
+  library = Array.isArray(settings.library) ? settings.library : [];
+  remnantLib = Array.isArray(settings.remnants) ? settings.remnants : [];
+  if (!settings.sheet_count_auto && Array.isArray(settings.sheets)) {  // v0.1.17: 저장된 원판 수량을 한 번 0(필요한 만큼)으로
+    settings.sheets.forEach(sh => { if (!/^잔재/.test(sh.id || "")) sh.count = 0; });
+    settings.sheet_count_auto = true; postSettings();
+  }
+  renderLibrary(); renderRemnantLib();
+}
+function saveCamSettings() {
+  settings = {...settings, cam: {setup: $("cam-setup").checked, type: $("cam-type").value, z: $("z-origin").value},
+              engrave: {on: $("engrave").checked, h: Number($("engrave-h").value) || 10}};
+  postSettings();
+}
+function restoreCamSettings() {
+  const c = settings.cam || {};
+  if (typeof c.setup === "boolean") $("cam-setup").checked = c.setup;
+  if (c.type) $("cam-type").value = c.type;
+  if (c.z) $("z-origin").value = c.z;
+  $("cam-opts").classList.toggle("hidden", !$("cam-setup").checked);
+  const g = settings.engrave || {};
+  if (typeof g.on === "boolean") $("engrave").checked = g.on;
+  if (g.h) $("engrave-h").value = g.h;
+  $("engrave-opts").classList.toggle("hidden", !$("engrave").checked);
+}
+function saveRunSettings() {  // [시작]을 누를 때의 값을 다음에 그대로 쓰도록
+  const c = model.config;
+  settings = {...settings,
+    config: {tool_diameter: c.tool_diameter, extra_gap: c.extra_gap, time_limit_s: c.time_limit_s,
+             ...(c.common_line ? {common_line: true} : {})},
+    sheets: clone(model.sheets), unit: $("unit").value, library};
+  postSettings();
+}
+
+let model = clone(BLANK);   // 편집 중인 입력 (단일 원본)
+let runInput = null;        // 실행에 사용한 입력 (그리기 기준)
+let status = null;
+let currentSheet = null;    // 캔버스에 보이는 것: PREVIEW 또는 "원판id#index"
+const PREVIEW = "__preview__";
+let followResult = false;   // 시작 직후: 첫 결과가 오면 그 원판으로 화면 전환
+let pollTimer = null;
+
+// ================= 입력 상태 =================
+function setModel(m) {
+  model = m;
+  model.parts = model.parts || [];
+  model.sheets = model.sheets || [];
+  model.config = model.config || {};
+  renderParts(); renderSheets(); syncConfigFields(); writeJson();
+}
+function writeJson() { /* 입력이 바뀐 자리 표시 — 입력 JSON 편집기는 v0.1.16에서 뺐다 */ }
+
+function ringBBox(ring) {
+  const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+  return {w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys)};
+}
+
+// ---- 파트 ----
+function renderParts() {
+  const parts = model.parts;
+  const total = parts.reduce((a, p) => a + (p.quantity ?? 1), 0);
+  $("parts-count").textContent = parts.length ? `${parts.length}종 · 총 ${total}개` : "";
+  const tb = $("parts-body");
+  tb.innerHTML = parts.length ? parts.map((p, i) => {
+    const b = ringBBox(p.outer);
+    const fusion = p.source && p.source.kind === "fusion";
+    const g = partGroup(p);
+    const holes = (p.holes || []).length;
+    const pockets = (p.pockets || []).length;
+    const sketch = p.source && p.source.kind === "sketch";
+    const title = [p.id, fusion ? "Fusion 바디" : "", sketch ? "Fusion 스케치 (원판 두께로 돌출)" : "",
+                   holes ? `관통 구멍 ${holes}` : "", pockets ? `포켓 ${pockets}` : "", g ? g.key : ""].filter(Boolean).join(" · ");
+    const rk = rotKey(p.rotations);
+    const n = (p.rotations || []).length;
+    const opts = ROT_PRESETS.map(o => `<option value="${o.key}"${o.key === rk ? " selected" : ""}>${o.label}</option>`).join("") +
+      `<option value="custom"${rk === "custom" ? " selected" : ""}>${ROT_CUSTOM_LABEL}${rk === "custom" ? ` (${n}가지)` : "…"}</option>`;
+    const row = `<tr><td class="name" title="${esc(title)}">${esc(p.id)}${fusion ? " ⧉" : ""}</td>
+      <td class="num">${fmt(b.w)} × ${fmt(b.h)}</td>
+      <td><select class="rotsel" data-i="${i}" title="${esc((p.rotations || []).join(", "))}°">${opts}</select></td>
+      <td><select class="prisel" data-i="${i}">${PRIORITIES.map(([v, l]) =>
+        `<option value="${v}"${v === (p.priority ?? 2) ? " selected" : ""}>${l}</option>`).join("")}</select></td>
+      <td><input type="number" min="1" max="999" step="1" value="${p.quantity ?? 1}" data-i="${i}" class="qty"></td>
+      <td><button class="x" data-i="${i}" title="삭제">×</button></td></tr>`;
+    const edit = rotEditIndex === i ? `<tr class="rot-edit"><td colspan="6"><div class="lib-row">
+      <input type="text" class="rot-edit-input" value="${esc((p.rotations || []).join(", "))}" placeholder="예: 30  또는  0, 90, 135">
+      <button class="small rot-edit-ok" data-i="${i}">적용</button><button class="small rot-edit-cancel">취소</button></div>
+      <div class="hint rot-edit-msg"></div></td></tr>` : "";
+    return row + edit + innerRows(p, i, fusion);
+  }).join("") : `<tr><td colspan="6" class="empty">파트가 없습니다. DXF/SVG를 올리거나 Fusion 바디를 추가하세요.</td></tr>`;
+  tb.querySelectorAll(".rotsel").forEach(el => el.onchange = () => {
+    const i = Number(el.dataset.i);
+    if (el.value === "custom") { rotEditIndex = i; renderParts(); tb.querySelector(".rot-edit-input")?.focus(); return; }
+    const preset = ROT_PRESETS.find(o => o.key === el.value);
+    if (preset) { model.parts[i].rotations = [...preset.rots]; rotEditIndex = null; renderParts(); writeJson(); }
+  });
+  tb.querySelectorAll(".rot-edit-ok").forEach(el => el.onclick = () => {
+    const input = tb.querySelector(".rot-edit-input");
+    try {
+      model.parts[Number(el.dataset.i)].rotations = parseRotationText(input.value);
+      rotEditIndex = null; renderParts(); writeJson();
+    } catch (e) { tb.querySelector(".rot-edit-msg").textContent = e.message; }
+  });
+  tb.querySelectorAll(".rot-edit-input").forEach(el => el.onkeydown = (e) => {
+    if (e.key === "Enter") tb.querySelector(".rot-edit-ok").click();
+  });
+  tb.querySelectorAll(".rot-edit-cancel").forEach(el => el.onclick = () => { rotEditIndex = null; renderParts(); });
+  bindInnerRows(tb);
+  renderGroups();
+  tb.querySelectorAll(".prisel").forEach(el => el.onchange = () => {
+    const part = model.parts[Number(el.dataset.i)], v = Number(el.value);
+    if (v === 2) delete part.priority; else part.priority = v;
+    writeJson();
+  });
+  tb.querySelectorAll(".qty").forEach(el => el.onchange = () => {
+    const v = Math.max(1, Math.min(999, Math.round(Number(el.value) || 1)));
+    model.parts[Number(el.dataset.i)].quantity = v;
+    renderParts(); writeJson();
+  });
+  tb.querySelectorAll(".x").forEach(el => el.onclick = () => {
+    model.parts.splice(Number(el.dataset.i), 1); renderParts(); writeJson();
+  });
+  renderTabs(status && status.result); draw();  // 미리보기 갱신
+}
+// ---- 속 형상: 관통 구멍 / 포켓(깊이) ----
+// DXF·SVG의 안쪽 윤곽은 벡터만으로는 관통인지 포켓인지 알 수 없다. 레이어 이름으로 먼저 짐작하고(가져오기),
+// 여기서 형상마다 바꾼다. 포켓은 재료가 남으므로 그 안에는 다른 파트를 넣지 않는다.
+function ringBox(r) {
+  const xs = r.map(q => q[0]), ys = r.map(q => q[1]);
+  return {x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys)};
+}
+function pointInRing([x, y], ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function innerItems(p) {
+  const items = (p.holes || []).map((r, k) => ({ring: r, kind: "hole", depth: null, layer: (p.hole_layers || [])[k] ?? null}))
+    .concat((p.pockets || []).map(pk => ({ring: pk.ring, kind: "pocket", depth: pk.depth, layer: pk.layer ?? null})));
+  for (const it of items) {
+    const b = ringBox(it.ring);
+    Object.assign(it, {w: b.x1 - b.x0, h: b.y1 - b.y0, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2});
+  }
+  // 위→아래, 왼쪽→오른쪽 순서로 번호 (관통·포켓을 바꿔도 번호가 그대로)
+  items.sort((a, b) => (Math.round(b.cy * 100) - Math.round(a.cy * 100)) || (a.cx - b.cx));
+  return items;
+}
+function setInnerItems(p, items) {
+  const holes = items.filter(it => it.kind === "hole");
+  p.holes = holes.map(it => it.ring);
+  if (holes.some(it => it.layer)) p.hole_layers = holes.map(it => it.layer); else delete p.hole_layers;
+  const pk = items.filter(it => it.kind === "pocket");
+  if (pk.length) p.pockets = pk.map(it => ({ring: it.ring, depth: it.depth, ...(it.layer ? {layer: it.layer} : {})}));
+  else delete p.pockets;
+}
+function innerSummary(p) {
+  const h = (p.holes || []).length, pk = p.pockets || [];
+  const depths = [...new Set(pk.map(x => x.depth))].sort((a, b) => a - b);
+  return [h ? `관통 ${h}` : "", pk.length ? `포켓 ${pk.length} (${depths.map(d => fmt(d) + "mm").join("·")})` : ""]
+    .filter(Boolean).join(" · ");
+}
+function innerRows(p, i, fusion) {
+  const n = (p.holes || []).length + (p.pockets || []).length;
+  if (fusion || !n) return "";   // Fusion 바디의 구멍은 실제 형상 그대로
+  const open = innerEditIndex === i;
+  let html = `<tr class="inner-sum"><td colspan="6">속 형상: ${esc(innerSummary(p))}
+    <button class="small inner-toggle" data-i="${i}">${open ? "닫기" : "관통·포켓 지정"}</button></td></tr>`;
+  if (!open) return html;
+  const t = sheetThickness();
+  const items = innerItems(p);
+  const layers = [...new Set(items.map(it => it.layer).filter(Boolean))];
+  html += `<tr class="rot-edit"><td colspan="6">
+    <div class="lib-row"><button class="small inner-all" data-i="${i}" data-kind="hole">모두 관통</button>
+      <button class="small inner-all" data-i="${i}" data-kind="pocket">모두 포켓</button>
+      <input type="number" class="inner-all-depth" min="0.1" step="0.5" value="${lastPocketDepth}" title="포켓 깊이 (mm)"> mm</div>
+    ${layers.length ? `<label class="check"><input type="checkbox" class="inner-same-layer" checked> 같은 레이어는 모든 파트에 함께 적용</label>` : ""}
+    <div class="inner-list">${items.map((it, k) => {
+      const shape = Math.abs(it.w - it.h) < 0.01 && it.ring.length > 8 ? `Ø${fmt(it.w)}` : `${fmt(it.w)} × ${fmt(it.h)}`;
+      const warn = it.kind === "pocket" && t && it.depth >= t ? ` ⚠ 두께(${fmt(t)}) 이상` : "";
+      return `<div class="inner-item" data-i="${i}" data-k="${k}">
+        <span class="what" title="${esc(it.layer ? "레이어 " + it.layer : "레이어 정보 없음")}">#${k + 1} · ${shape}${it.layer ? " · " + esc(it.layer) : ""}${warn}</span>
+        <select class="inner-kind" data-i="${i}" data-k="${k}">
+          <option value="hole"${it.kind === "hole" ? " selected" : ""}>관통</option>
+          <option value="pocket"${it.kind === "pocket" ? " selected" : ""}>포켓</option></select>
+        <input type="number" class="inner-depth" data-i="${i}" data-k="${k}" min="0.1" step="0.5"
+          value="${it.kind === "pocket" ? it.depth : ""}" ${it.kind === "pocket" ? "" : "disabled"} title="포켓 깊이 (mm)"> mm</div>`;
+    }).join("")}</div>
+    <div class="hint inner-msg">관통 = 끝까지 잘라냄(안에 작은 파트를 넣을 수 있음) · 포켓 = 윗면에서 깊이만큼만 파냄(재료가 남아 안에 파트를 넣지 않음)</div>
+  </td></tr>`;
+  return html;
+}
+function applyInner(i, k, kind, depth) {
+  // k번 형상(그리고 '같은 레이어' 선택 시 모든 파트의 같은 레이어 형상)을 바꾼다. 실패하면 이유 문자열.
+  const p = model.parts[i];
+  const target = innerItems(p)[k];
+  const same = document.querySelector(".inner-same-layer");
+  const byLayer = target.layer && same && same.checked;
+  const problems = [];
+  model.parts.forEach((q, qi) => {
+    if (q.source && q.source.kind === "fusion") return;
+    if (!byLayer && qi !== i) return;
+    const items = innerItems(q);
+    let changed = false;
+    items.forEach((it, j) => {
+      const hit = byLayer ? it.layer === target.layer : (qi === i && j === k);
+      if (!hit) return;
+      if (kind === "hole") {  // 다른 관통 구멍을 품은 포켓은 관통으로 바꿀 수 없다 (구멍끼리 겹침)
+        const inside = items.some((o, oj) => oj !== j && o.kind === "hole" && pointInRing(o.ring[0], it.ring));
+        if (inside) { problems.push(`${q.id} #${j + 1}`); return; }
+      }
+      it.kind = kind; it.depth = kind === "pocket" ? depth : null; changed = true;
+    });
+    if (changed) setInnerItems(q, items);
+  });
+  return problems.length ? `안에 관통 구멍이 있어 관통으로 바꾸지 않았습니다: ${problems.join(", ")} (안쪽 구멍을 먼저 포켓으로 바꾸세요)` : "";
+}
+function bindInnerRows(tb) {
+  const rerender = (msg) => {
+    renderParts(); writeJson();
+    if (msg) { const m = tb.querySelector(".inner-msg"); if (m) { m.textContent = msg; m.style.color = "var(--bad)"; } }
+  };
+  tb.querySelectorAll(".inner-toggle").forEach(el => el.onclick = () => {
+    const i = Number(el.dataset.i);
+    innerEditIndex = innerEditIndex === i ? null : i; innerHi = null;
+    if (innerEditIndex !== null) currentSheet = PREVIEW;
+    renderParts();
+  });
+  tb.querySelectorAll(".inner-kind").forEach(el => el.onchange = () => {
+    const i = Number(el.dataset.i), k = Number(el.dataset.k);
+    rerender(applyInner(i, k, el.value, lastPocketDepth));
+  });
+  tb.querySelectorAll(".inner-depth").forEach(el => el.onchange = () => {
+    const v = Number(el.value);
+    if (!(v > 0)) { el.value = lastPocketDepth; return; }
+    lastPocketDepth = v;
+    rerender(applyInner(Number(el.dataset.i), Number(el.dataset.k), "pocket", v));
+  });
+  tb.querySelectorAll(".inner-all").forEach(el => el.onclick = () => {
+    const i = Number(el.dataset.i), d = Number(tb.querySelector(".inner-all-depth").value);
+    if (el.dataset.kind === "pocket") { if (!(d > 0)) return; lastPocketDepth = d; }
+    const p = model.parts[i], items = innerItems(p);
+    let blocked = 0;
+    items.forEach((it, j) => {
+      if (el.dataset.kind === "hole" && items.some((o, oj) => oj !== j && pointInRing(o.ring[0], it.ring))) { blocked++; return; }
+      it.kind = el.dataset.kind; it.depth = it.kind === "pocket" ? d : null;
+    });
+    setInnerItems(p, items);
+    rerender(blocked ? `다른 형상을 품은 ${blocked}개는 관통으로 바꾸지 않았습니다` : "");
+  });
+  tb.querySelectorAll(".inner-item").forEach(el => {
+    el.onmouseenter = () => {
+      const i = Number(el.dataset.i);
+      innerHi = {part: i, ring: innerItems(model.parts[i])[Number(el.dataset.k)].ring};
+      if (currentSheet !== PREVIEW) { currentSheet = PREVIEW; renderTabs(status && status.result); }
+      draw();
+    };
+    el.onmouseleave = () => { innerHi = null; draw(); };
+  });
+}
+
+$("parts-clear").onclick = () => { model.parts = []; renderParts(); writeJson(); };
+
+// ---- 두께·재료 그룹 (Fusion 바디만 두께·재료를 안다) ----
+function partGroup(p) {
+  const s = p.source;
+  if (!s || s.kind !== "fusion" || !s.thickness_mm) return null;
+  const t = Math.round(s.thickness_mm * 10) / 10;
+  return {key: `${t}mm${s.material ? " · " + s.material : ""}`, thickness: t};
+}
+function computeGroups(parts) {
+  const m = new Map();
+  for (const p of parts) {
+    const g = partGroup(p) || {key: "기본", thickness: null};
+    if (!m.has(g.key)) m.set(g.key, {...g, kinds: 0});
+    m.get(g.key).kinds++;
+  }
+  return [...m.values()];
+}
+function renderGroups() {
+  // 두께·재료 그룹 안내는 띄우지 않는다 — 그룹별 배치는 buildRunInput에서 그대로 한다
+}
+function buildRunInput() {
+  // 그룹이 둘 이상이면 원판을 그룹마다 복사해 group을 붙인다 (엔진이 그룹끼리 섞지 않음).
+  const input = clone(model);
+  const groups = computeGroups(input.parts);
+  if (groups.length <= 1) return input;
+  const def = null;  // 두께를 모르는 파트(DXF·SVG)는 두께를 비운 원판이나 아무 원판에
+  const sheets = [];
+  for (const g of groups) {
+    const t = g.thickness ?? def;
+    let cands = input.sheets.filter(s => s.thickness && t && Math.abs(s.thickness - t) < 0.05);
+    if (!cands.length) cands = input.sheets.filter(s => !s.thickness);
+    if (!cands.length) {
+      throw new Error(`'${g.key}' 파트를 놓을 원판이 없습니다. 두께 ${t ?? "?"}mm 원판을 추가하거나 두께를 비운 원판을 두세요.`);
+    }
+    for (const s of cands) sheets.push({...s, id: `${s.id} [${g.key}]`, group: g.key, ...(t ? {thickness: t} : {})});
+  }
+  for (const p of input.parts) p.group = (partGroup(p) || {key: "기본"}).key;
+  input.sheets = sheets;
+  return input;
+}
+
+function uniqueId(id) {
+  const ids = new Set(model.parts.map(p => p.id));
+  if (!ids.has(id)) return id;
+  let k = 2; while (ids.has(`${id} (${k})`)) k++;
+  return `${id} (${k})`;
+}
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(",")[1] || "");
+    fr.onerror = () => reject(fr.error);
+    fr.readAsDataURL(file);
+  });
+}
+$("file-btn").onclick = () => $("file").click();
+(() => {  // 도면 영역에 DXF·SVG를 끌어다 놓으면 불러온다
+  const wrap = $("canvas-wrap");
+  const ok = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  wrap.addEventListener("dragover", (e) => { if (ok(e)) { e.preventDefault(); wrap.classList.add("drop"); } });
+  wrap.addEventListener("dragleave", () => wrap.classList.remove("drop"));
+  wrap.addEventListener("drop", async (e) => {
+    if (!ok(e)) return;
+    e.preventDefault(); wrap.classList.remove("drop");
+    const files = [...e.dataTransfer.files].filter(f => /\.(dxf|svg)$/i.test(f.name));
+    if (files.length) await importFiles(files);
+    else notify("bad", "DXF 또는 SVG 파일만 불러올 수 있습니다", []);
+  });
+})();
+$("file").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  await importFiles(files);
+});
+async function importFiles(files) {
+  if (!files.length) return;
+  const notes = []; let added = 0;
+  for (const f of files) {
+    try {
+      const data = await fileToBase64(f);
+      const r = await fetch("/api/import", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({filename: f.name, data, unit: $("unit").value})});
+      const body = await r.json();
+      if (r.status !== 200) { notes.push(`${f.name}: ${(body.errors || []).join("; ")}`); continue; }
+      for (const p of body.parts) { p.id = uniqueId(p.id); p.rotations = [...DEFAULT_ROTS]; model.parts.push(p); added++; }
+      for (const w of body.warnings) notes.push(`${f.name}: ${w}`);
+    } catch (err) { notes.push(`${f.name}: ${err.message}`); }
+  }
+  const kind = added ? "ok" : "bad";
+  if (added) currentSheet = PREVIEW;  // 불러온 도면을 바로 보여준다
+  notify(kind, added ? `파트 ${added}개를 추가했습니다` : "추가된 파트가 없습니다", notes);
+  renderParts(); writeJson();
+}
+
+// ---- 원판 ----
+function renderSheets() {
+  const tb = $("sheets-body");
+  tb.innerHTML = model.sheets.length ? model.sheets.map((s, i) => `<tr>
+      <td><input type="number" min="1" step="1" value="${s.width}" data-i="${i}" data-k="width"></td>
+      <td><input type="number" min="1" step="1" value="${s.height}" data-i="${i}" data-k="height"></td>
+      <td><input type="number" min="0" step="1" value="${s.count ?? 1}" data-i="${i}" data-k="count" title="0 = 필요한 만큼"></td>
+      <td><input type="number" min="0" step="0.5" value="${s.margin ?? 0}" data-i="${i}" data-k="margin"></td>
+      <td class="fusion-only"><input type="number" min="0" step="0.5" value="${s.thickness ?? ""}" placeholder="–" data-i="${i}" data-k="thickness" title="비우면 모든 두께에 사용 (Fusion 적용 때는 바디 두께)"></td>
+      <td><button class="x" data-i="${i}" title="삭제">×</button></td></tr>`).join("")
+    : `<tr><td colspan="6" class="empty">원판이 없습니다. [+ 원판 추가]를 누르세요.</td></tr>`;
+  tb.querySelectorAll("input").forEach(el => el.onchange = () => {
+    const s = model.sheets[Number(el.dataset.i)], k = el.dataset.k;
+    let v = Number(el.value);
+    if (k === "thickness") {
+      if (!el.value.trim() || !(v > 0)) { delete s.thickness; el.value = ""; } else s.thickness = v;
+      writeJson(); return;
+    }
+    if (k === "count") v = Math.max(0, Math.round(v || 0));
+    else if (k === "margin") v = Math.max(0, v || 0);
+    else v = Math.max(1, v || 1);
+    s[k] = v; el.value = v; writeJson();
+  });
+  tb.querySelectorAll(".x").forEach(el => el.onclick = () => {
+    model.sheets.splice(Number(el.dataset.i), 1); renderSheets(); writeJson();
+  });
+}
+$("sheet-add").onclick = () => {
+  const ids = new Set(model.sheets.map(s => s.id));
+  let n = 1; while (ids.has(`원판${n}`)) n++;
+  const last = model.sheets[model.sheets.length - 1];
+  model.sheets.push({id: `원판${n}`, width: last ? last.width : 2440, height: last ? last.height : 1220,
+                     count: 0, margin: last ? (last.margin ?? 10) : 10});
+  renderSheets(); writeJson();
+};
+
+// ---- 저장된 원판 목록 ----
+function sheetLabel(s) {
+  return `${s.width} × ${s.height}${s.thickness ? ` · ${s.thickness}T` : ""} · 여유 ${s.margin ?? 0}`;
+}
+function renderLibrary() {
+  $("lib-select").innerHTML = library.length
+    ? library.map((s, i) => `<option value="${i}">${esc(sheetLabel(s))}</option>`).join("")
+    : `<option value="">저장된 원판 없음 — ☆ 목록에 저장</option>`;
+  $("lib-add").disabled = $("lib-del").disabled = !library.length;
+}
+function nextSheetId() {
+  const ids = new Set(model.sheets.map(s => s.id));
+  let n = 1; while (ids.has(`원판${n}`)) n++;
+  return `원판${n}`;
+}
+$("lib-save").onclick = () => {
+  let added = 0;
+  for (const s of model.sheets) {
+    const e = {width: s.width, height: s.height, margin: s.margin ?? 0, ...(s.thickness ? {thickness: s.thickness} : {})};
+    if (!library.some(l => sheetLabel(l) === sheetLabel(e))) { library.push(e); added++; }
+  }
+  renderLibrary();
+  settings = {...settings, library}; postSettings();
+  notify("idle", added ? `원판 ${added}개를 목록에 저장했습니다` : "표의 원판이 이미 모두 목록에 있습니다", []);
+};
+$("lib-add").onclick = () => {
+  const s = library[Number($("lib-select").value)];
+  if (!s) return;
+  model.sheets.push({id: nextSheetId(), width: s.width, height: s.height, count: 0, margin: s.margin ?? 0,
+                     ...(s.thickness ? {thickness: s.thickness} : {})});
+  renderSheets(); writeJson();
+};
+$("lib-del").onclick = () => {
+  const i = Number($("lib-select").value);
+  if (!library[i]) return;
+  library.splice(i, 1);
+  renderLibrary();
+  settings = {...settings, library}; postSettings();
+};
+
+// ---- 가공 · 회전 ----
+function sheetThickness() {  // 원판 표에 넣은 두께 중 가장 얇은 것 (없으면 0)
+  const ts = model.sheets.map(s => Number(s.thickness)).filter(t => t > 0);
+  return ts.length ? Math.min(...ts) : 0;
+}
+function updateGapHint() {
+  const c = model.config, tool = Number(c.tool_diameter) || 0, gap = Number(c.extra_gap) || 0;
+  $("gap-hint").textContent = c.common_line
+    ? `공통선 절단: 파트 사이 = 공구 지름 ${fmt(tool)} mm (파트 간격은 쓰지 않음)`
+    : `파트 사이 실제 거리 = 공구 지름 ${fmt(tool)} + 파트 간격 ${fmt(gap)} = ${fmt(tool + gap)} mm`;
+}
+function syncConfigFields() {
+  const c = model.config;
+  $("tool").value = c.tool_diameter ?? 0;
+  $("gap").value = c.extra_gap ?? 0;
+  $("limit").value = c.time_limit_s ?? 60;
+  $("common-line").checked = !!c.common_line;
+  $("gap").disabled = !!c.common_line;
+  updateGapHint();
+}
+$("common-line").onchange = () => {
+  if ($("common-line").checked) model.config.common_line = true; else delete model.config.common_line;
+  $("gap").disabled = $("common-line").checked;
+  updateGapHint(); writeJson();
+};
+[["tool", "tool_diameter", 0], ["gap", "extra_gap", 0], ["limit", "time_limit_s", 1]].forEach(([id, key, min]) => {
+  $(id).onchange = () => {
+    const v = Math.max(min, Number($(id).value) || min);
+    $(id).value = v; model.config[key] = v; updateGapHint(); writeJson();
+  };
+});
+
+function stepList(step) {
+  const out = [];
+  for (let k = 0; k * step < 360 - 1e-9; k++) out.push(Math.round(k * step * 1000) / 1000);
+  return out;
+}
+function parseRotationText(text) {
+  const t = text.trim();
+  if (!t) throw new Error("회전 값을 입력하세요");
+  if (t.includes(",")) {
+    const arr = t.split(",").map(s => s.trim()).filter(Boolean).map(Number);
+    if (!arr.length || arr.some(x => !Number.isFinite(x))) throw new Error("각도 목록은 숫자를 쉼표로 구분해 입력하세요");
+    return [...new Set(arr.map(a => Math.round((((a % 360) + 360) % 360) * 1000) / 1000))];
+  }
+  const step = Number(t);
+  if (!Number.isFinite(step) || step <= 0 || step > 360) throw new Error("각도 간격은 0보다 크고 360 이하여야 합니다");
+  return stepList(step);
+}
+$("rot").innerHTML = ROT_PRESETS.map(o => `<option value="${o.key}">${o.label}</option>`).join("") +
+  `<option value="custom">${ROT_CUSTOM_LABEL}…</option>`;
+$("rot").value = "r180";
+$("rot-apply").onclick = () => {
+  let rots;
+  try {
+    rots = $("rot").value === "custom" ? parseRotationText($("rot-custom").value)
+                                       : ROT_PRESETS.find(o => o.key === $("rot").value).rots;
+  } catch (e) { showBanner("bad", "회전 값을 확인하세요", [e.message]); return; }
+  model.parts.forEach(p => p.rotations = [...rots]);
+  renderParts(); writeJson();
+};
+function updateRotPreview() {
+  const box = $("rot-preview");
+  try {
+    const list = parseRotationText($("rot-custom").value);
+    const shown = list.length > 12 ? list.slice(0, 12).join(", ") + ", …" : list.join(", ");
+    box.textContent = `→ ${shown}  (${list.length}가지)`; box.style.color = "";
+  } catch (e) { box.textContent = $("rot-custom").value.trim() ? e.message : ""; box.style.color = "var(--bad)"; }
+}
+$("rot").onchange = () => { $("rot-custom-box").classList.toggle("hidden", $("rot").value !== "custom"); updateRotPreview(); };
+$("rot-custom").oninput = updateRotPreview;
+
+
+// ================= Fusion =================
+let fusionMode = false;
+async function detectFusion() {
+  try {
+    const f = await (await fetch("/api/fusion")).json();
+    if (!f.available) return;
+    fusionMode = true;
+    document.body.classList.add("fusion");
+    ["fusion-box", "fusion-opts", "fusion-apply", "fusion-undo"].forEach(id => $(id).classList.remove("hidden"));
+    $("fusion-doc").textContent = f.document || "";
+    $("fusion-doc-line").classList.toggle("hidden", !f.document);
+  } catch (e) { /* 브라우저 단독 모드 */ }
+}
+function fusionNote(kind, title, items) { notify(kind, title, items); }
+$("fusion-add").onclick = async () => {
+  $("fusion-add").disabled = true;
+  try {
+    const r = await fetch("/api/fusion/selection", {method: "POST"});
+    const body = await r.json();
+    if (r.status !== 200) { fusionNote("bad", "바디를 가져오지 못했습니다", body.errors); return; }
+    const thick = new Set();
+    for (const p of body.parts) {
+      p.id = uniqueId(p.id); p.rotations = [...DEFAULT_ROTS]; model.parts.push(p);
+      if (p.source && p.source.thickness_mm) thick.add(Math.round(p.source.thickness_mm * 100) / 100);
+    }
+    const notes = [...body.warnings];
+    if (thick.size > 1) notes.push(`바디 두께가 서로 다릅니다: ${[...thick].join(", ")} mm`);
+    if (thick.size === 1) notes.push(`두께 ${[...thick][0]} mm — 원판 표의 두께를 비워 두면 이 두께로 만듭니다`);
+    if (body.parts.length) currentSheet = PREVIEW;
+    fusionNote(body.parts.length ? "ok" : "bad",
+               body.parts.length ? `바디 ${body.parts.length}개를 추가했습니다` : "추가된 바디가 없습니다", notes);
+    renderParts(); writeJson();
+  } catch (e) { fusionNote("bad", "Fusion과 통신하지 못했습니다", [e.message]); }
+  finally { $("fusion-add").disabled = false; }
+};
+$("fusion-apply").onclick = async () => {
+  $("fusion-apply").disabled = true;
+  try {
+    saveCamSettings();
+    const r = await fetch("/api/fusion/apply", {method: "POST", headers: {"Content-Type": "application/json"},
+                                               body: JSON.stringify({thickness: 0,
+                                                                     cam_setup: $("cam-setup").checked,
+                                                                     cam_type: $("cam-type").value,
+                                                                     z_origin: $("z-origin").value,
+                                                                     remnant_cuts: chosenCuts(),
+                                                                     engrave: $("engrave").checked,
+                                                                     engrave_height: Number($("engrave-h").value) || 10})});
+    const body = await r.json();
+    if (r.status === 403) { showBanner("bad", "사용할 수 없습니다", body.errors); await loadLicense(); }
+    else if (r.status !== 200) showBanner("bad", "Fusion에 적용하지 못했습니다", body.errors);
+    else showBanner("ok", body.message || "Fusion에 적용했습니다", body.warnings || []);
+  } catch (e) { showBanner("bad", "Fusion과 통신하지 못했습니다", [e.message]); }
+  finally { $("fusion-apply").disabled = !(status && status.state === "done"); applyLicenseLock(); }
+};
+
+let undoArmed = null;
+$("fusion-undo").onclick = async () => {
+  const btn = $("fusion-undo");
+  if (!undoArmed) {  // 확인 대화상자는 Fusion 팔레트에서 뜨지 않을 수 있어, 두 번 누르기로 확인한다
+    btn.textContent = "한 번 더 누르면 지움";
+    btn.classList.add("confirm");
+    undoArmed = setTimeout(() => { undoArmed = null; btn.textContent = "적용 되돌리기"; btn.classList.remove("confirm"); }, 4000);
+    return;
+  }
+  clearTimeout(undoArmed); undoArmed = null;
+  btn.textContent = "적용 되돌리기"; btn.classList.remove("confirm");
+  $("fusion-undo").disabled = true;
+  try {
+    const r = await fetch("/api/fusion/undo", {method: "POST"});
+    const body = await r.json();
+    if (r.status !== 200) showBanner("bad", "되돌리지 못했습니다", body.errors);
+    else showBanner("ok", body.message, body.remaining ? [`이전에 적용한 결과 ${body.remaining}개가 더 있습니다 — 한 번 더 누르면 그 결과를 지웁니다`] : []);
+  } catch (e) { showBanner("bad", "Fusion과 통신하지 못했습니다", [e.message]); }
+  finally { $("fusion-undo").disabled = false; }
+};
+
+// ================= 작업 파일 (저장·불러오기) =================
+function jobNote(kind, title, items) { notify(kind, title, items); }
+async function loadJobList(select) {
+  try {
+    const body = await (await fetch("/api/jobs")).json();
+    const jobs = body.jobs || [];
+    $("job-list").innerHTML = jobs.length
+      ? jobs.map(j => `<option value="${esc(j.name)}" title="${esc(j.saved)} 저장">${esc(j.name)}</option>`).join("")
+      : `<option value="">저장된 작업 없음</option>`;
+    if (select) $("job-list").value = select;
+    $("job-load").disabled = !jobs.length;
+  } catch (e) { /* 목록을 못 읽어도 저장은 된다 */ }
+}
+function jobUi() {
+  return {unit: $("unit").value,
+          cam: {setup: $("cam-setup").checked, type: $("cam-type").value, z: $("z-origin").value},
+          engrave: {on: $("engrave").checked, h: Number($("engrave-h").value) || 10}, cuts};
+}
+function applyJobUi(ui) {
+  if (ui.unit) $("unit").value = ui.unit;
+  const c = ui.cam || {};
+  if (typeof c.setup === "boolean") $("cam-setup").checked = c.setup;
+  if (c.type) $("cam-type").value = c.type;
+  if (c.z) $("z-origin").value = c.z;
+  $("cam-opts").classList.toggle("hidden", !$("cam-setup").checked);
+  const g = ui.engrave || {};
+  if (typeof g.on === "boolean") $("engrave").checked = g.on;
+  if (g.h) $("engrave-h").value = g.h;
+  $("engrave-opts").classList.toggle("hidden", !$("engrave").checked);
+}
+let jobOverwrite = null;  // 같은 이름이 있으면 한 번 더 눌러 덮어쓴다
+$("job-save").onclick = async () => {
+  const btn = $("job-save");
+  const name = $("job-name").value.trim();
+  if (!name) { jobNote("bad", "작업 이름을 입력하세요", []); $("job-name").focus(); return; }
+  if (!model.parts.length) { jobNote("bad", "저장할 파트가 없습니다", []); return; }
+  const overwrite = jobOverwrite === name;
+  jobOverwrite = null;
+  btn.textContent = "저장"; btn.classList.remove("confirm");
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/job/save", {method: "POST", headers: {"Content-Type": "application/json"},
+                                            body: JSON.stringify({name, model, ui: jobUi(), overwrite})});
+    const body = await r.json();
+    if (r.status === 409) {
+      jobOverwrite = name;
+      btn.textContent = "덮어쓰기"; btn.classList.add("confirm");
+      setTimeout(() => { if (jobOverwrite === name) { jobOverwrite = null; btn.textContent = "저장"; btn.classList.remove("confirm"); } }, 5000);
+      jobNote("bad", `'${body.name}' 작업이 이미 있습니다 — [덮어쓰기]를 누르면 바꿉니다`, []);
+      return;
+    }
+    if (r.status !== 200) { jobNote("bad", "작업을 저장하지 못했습니다", body.errors); return; }
+    $("job-name").value = body.name;
+    jobNote("ok", `'${body.name}' 작업을 저장했습니다` + (body.with_result ? " (결과 포함)" : " (결과 없음 — 파트·원판·설정만)"), []);
+    loadJobList(body.name);
+  } catch (e) { jobNote("bad", "작업을 저장하지 못했습니다", [e.message]); }
+  finally { btn.disabled = false; }
+};
+async function openJob(payload) {
+  if (status && (status.state === "running" || status.state === "stopping")) {
+    jobNote("bad", "실행 중에는 불러올 수 없습니다", ["중지한 뒤 다시 시도하세요."]); return;
+  }
+  try {
+    const r = await fetch("/api/job/load", {method: "POST", headers: {"Content-Type": "application/json"},
+                                            body: JSON.stringify(payload)});
+    const body = await r.json();
+    if (r.status !== 200) { jobNote("bad", "작업을 불러오지 못했습니다", body.errors); return; }
+    cuts = {};
+    applyJobUi(body.ui || {});
+    setModel(clone(body.model));
+    $("job-name").value = body.name;
+    if (body.status) {
+      runInput = body.status.input; currentSheet = null; followResult = true;
+      cuts = (body.ui && body.ui.cuts) || {};
+      render(body.status);
+    } else {
+      currentSheet = PREVIEW;
+      renderTabs(status && status.result); draw();
+    }
+    jobNote(body.warnings.length ? "bad" : "ok",
+            `'${body.name}' 작업을 불러왔습니다` + (body.status ? " (결과 포함 — 바로 DXF·Fusion 적용 가능)" : ""),
+            body.warnings);
+  } catch (e) { jobNote("bad", "작업을 불러오지 못했습니다", [e.message]); }
+}
+$("job-load").onclick = () => { if ($("job-list").value) openJob({name: $("job-list").value}); };
+$("job-file-btn").onclick = () => $("job-file").click();
+$("job-file").onchange = async () => {
+  const f = $("job-file").files[0];
+  $("job-file").value = "";
+  if (!f) return;
+  const buf = new Uint8Array(await f.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  openJob({filename: f.name, data: btoa(bin)});
+};
+$("job-folder").onclick = async () => {
+  try {
+    const folder = (await (await fetch("/api/jobs")).json()).folder;
+    const r = await fetch("/api/open-folder", {method: "POST", headers: {"Content-Type": "application/json"},
+                                               body: JSON.stringify({path: folder})});
+    if (r.status !== 200) jobNote("bad", "폴더를 열지 못했습니다", (await r.json()).errors);
+  } catch (e) { jobNote("bad", "폴더를 열지 못했습니다", [e.message]); }
+};
+
+// ================= 사용 기간 (라이선스) =================
+let licenseBlocked = false;
+let licenseCode = null;
+function registeredItems(lic) {
+  const items = [`사용 기간 ${lic.issued} ~ ${lic.expires}`];
+  if (lic.confirm_code) items.push(`활성화 확인 코드: ${lic.confirm_code} — 판매처에 알려 주세요 (왼쪽 위 NestKit을 누르면 다시 볼 수 있습니다)`);
+  return items;
+}
+let licenseRetry = null;
+function applyLicenseLock() {  // 기간 만료·다른 PC면 실행과 결과 출력을 막는다 (서버도 같은 요청을 거절한다)
+  if (!licenseBlocked) return;
+  $("start").disabled = true; $("export").disabled = true; $("fusion-apply").disabled = true;
+}
+async function loadLicense() {
+  let lic;
+  try { lic = await (await fetch("/api/license")).json(); } catch (e) { return; }
+  const box = $("lic");
+  if (!lic.enabled) {
+    $("lic-text").textContent = "사용 기간 검사 없음 (점검 모드)"; $("lic-fill").style.width = "0";
+    licenseBlocked = false; return;
+  }
+  const wasBlocked = licenseBlocked;
+  licenseBlocked = !lic.ok;
+  clearTimeout(licenseRetry);
+  if (licenseBlocked) licenseRetry = setTimeout(loadLicense, 5000);  // PC_Access 실행을 기다린다
+  $("lic-register").classList.toggle("hidden", lic.ok);
+  $("brand").classList.toggle("bad", !lic.ok);
+  $("brand").classList.toggle("warn", lic.ok && lic.days_left <= 14);
+  box.classList.toggle("bad", !lic.ok);
+  box.classList.toggle("warn", lic.ok && lic.days_left <= 14);
+  if (lic.ok) {
+    const left = lic.days_left === 0 ? "오늘까지" : `${lic.days_left}일 남음`;
+    const who = lic.company ? `${esc(lic.company)} · ` : "";
+    $("lic-text").innerHTML = `<span>${who}사용 기간 ${esc(lic.expires)}까지</span><b>${left}</b>`;
+    const ratio = lic.total_days > 0 ? lic.days_left / lic.total_days : 1;
+    $("lic-fill").style.width = Math.max(2, Math.min(100, ratio * 100)).toFixed(1) + "%";
+    if (wasBlocked) {  // 방금 등록됨 → 막아 둔 버튼을 푼다
+      $("start").disabled = false;
+      if (status) render(status);
+      if (!lic.notice) notify("ok", "라이선스가 등록되었습니다", registeredItems(lic));
+    }
+  } else {
+    $("lic-text").innerHTML = `<b>${esc(lic.message)}</b>`;
+    $("lic-fill").style.width = "100%";
+    if (!wasBlocked) notify("bad", `사용할 수 없습니다 — ${lic.message}`, []);
+  }
+  licenseCode = lic.confirm_code || null;
+  $("lic-detail").innerHTML = [lic.issued ? `사용 기간 ${esc(lic.issued)} ~ ${esc(lic.expires)}` : "",
+    lic.company ? `등록 업체 ${esc(lic.company)}` : "",
+    licenseCode ? `활성화 확인 코드 <b>${esc(licenseCode)}</b> — 판매처에 알려 주세요` : ""].filter(Boolean).join("<br>");
+  if (lic.notice) notify(lic.notice.startsWith("라이선스를 등록") ? "ok" : "bad", lic.notice, []);
+  applyLicenseLock();
+}
+$("lic-register").onclick = () => $("lic-file").click();
+$("brand-btn").onclick = (e) => { e.stopPropagation(); $("lic-pop").classList.toggle("hidden"); loadLicense(); };
+document.addEventListener("click", (e) => {
+  if (!$("brand").contains(e.target)) $("lic-pop").classList.add("hidden");
+  const n = $("notice");
+  if (!n.contains(e.target)) n.querySelector(".drop")?.classList.add("hidden");
+});
+$("lic-file").onchange = async () => {
+  const file = $("lic-file").files[0];
+  $("lic-file").value = "";
+  if (!file) return;
+  try {
+    const r = await fetch("/api/license/register", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                    body: JSON.stringify({data: await fileToBase64(file)})});
+    const body = await r.json();
+    if (r.status !== 200) notify("bad", "라이선스를 등록하지 못했습니다", body.errors);
+    else if (!body.ok) notify("bad", "라이선스를 등록하지 못했습니다", [body.message]);
+    else notify("ok", "라이선스가 등록되었습니다", registeredItems(body));
+  } catch (e) { notify("bad", "라이선스를 등록하지 못했습니다", [e.message]); }
+  await loadLicense();
+};
+window.addEventListener("focus", loadLicense);  // .nkey 를 더블클릭하고 돌아오면 바로 반영
+
+// ================= 전체 초기화 =================
+// 확인 대화상자는 Fusion 팔레트에서 뜨지 않을 수 있어, 두 번 누르기로 확인한다.
+let resetArmed = null;
+$("reset").onclick = async () => {
+  const btn = $("reset");
+  if (!resetArmed) {
+    btn.textContent = "한 번 더 누르면 초기화";
+    btn.classList.add("confirm");
+    resetArmed = setTimeout(() => { resetArmed = null; btn.textContent = "전체 초기화"; btn.classList.remove("confirm"); }, 4000);
+    return;
+  }
+  clearTimeout(resetArmed); resetArmed = null;
+  btn.textContent = "전체 초기화"; btn.classList.remove("confirm");
+  clearInterval(pollTimer);
+  let st;
+  try { st = await (await fetch("/api/reset", {method: "POST"})).json(); }
+  catch (e) { showBanner("bad", "초기화하지 못했습니다", [e.message]); return; }
+  runInput = null; currentSheet = null; followResult = false; cuts = {};
+  $("unit").value = settings.unit || "auto";
+  $("rot").value = "r180"; $("rot-custom").value = ""; $("rot-custom-box").classList.add("hidden");
+  rotEditIndex = null;
+  notify("", "", []);
+  status = null;
+  setModel(blankModel());  // 저장된 설정(가공 값·원판)은 유지
+  render(st);
+  showBanner("idle", "초기화했습니다. 파트와 원판을 정하고 [시작]을 누르세요.", []);
+};
+
+// ================= 실행 제어 =================
+$("start").addEventListener("click", async () => {
+  if (!model.parts.length) { showBanner("bad", "파트가 없습니다", ["DXF/SVG를 올리거나 Fusion 바디를 추가하세요."]); return; }
+  if (!model.sheets.length) { showBanner("bad", "원판이 없습니다", ["[+ 원판 추가]로 원판을 등록하세요."]); return; }
+  let input;
+  try { input = buildRunInput(); }
+  catch (e) { showBanner("bad", "두께·재료에 맞는 원판이 없습니다", [e.message]); return; }
+  saveRunSettings();
+  const r = await fetch("/api/start", {method: "POST", headers: {"Content-Type": "application/json"},
+                                       body: JSON.stringify(input)});
+  const body = await r.json();
+  if (r.status === 403) { showBanner("bad", "사용할 수 없습니다", body.errors); await loadLicense(); return; }
+  if (r.status !== 200) { showBanner("bad", "입력이 올바르지 않습니다", body.errors); return; }
+  runInput = input; currentSheet = null; followResult = true; cuts = {};
+  render(body);
+  startPolling();
+});
+$("export").onclick = async () => {
+  $("export").disabled = true;
+  try {
+    const r = await fetch("/api/export/dxf", {method: "POST", headers: {"Content-Type": "application/json"},
+                                              body: JSON.stringify({remnant_cuts: chosenCuts()})});
+    const body = await r.json();
+    if (r.status === 403) { showBanner("bad", "사용할 수 없습니다", body.errors); await loadLicense(); return; }
+    if (r.status !== 200) { showBanner("bad", "DXF를 내보내지 못했습니다", body.errors); return; }
+    const b = $("banner");
+    b.className = "banner ok";
+    b.innerHTML = `DXF ${body.files.length}개를 저장했습니다 (원판마다 1개 · 레이어 SHEET / CUT / LABEL)` +
+      `<button class="small" id="open-folder">폴더 열기</button><ul><li>${esc(body.folder)}</li></ul>`;
+    $("open-folder").onclick = async () => {
+      const r2 = await fetch("/api/open-folder", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                  body: JSON.stringify({path: body.folder})});
+      if (r2.status !== 200) showBanner("bad", "폴더를 열지 못했습니다", (await r2.json()).errors);
+    };
+  } catch (e) { showBanner("bad", "DXF를 내보내지 못했습니다", [e.message]); }
+  finally { $("export").disabled = !(status && status.state === "done"); applyLicenseLock(); }
+};
+$("stop").addEventListener("click", async () => {
+  $("stop").disabled = true;
+  const r = await fetch("/api/stop", {method: "POST"});
+  render(await r.json());
+});
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    const st = await (await fetch("/api/status")).json();
+    render(st);
+    if (st.state === "done" || st.state === "error" || st.state === "idle") clearInterval(pollTimer);
+  }, 300);
+}
+
+// ================= 결과 표시 =================
+// 안내(파트 추가·저장·라이선스 등)는 머리띠 오른쪽에. 항목이 있으면 [N건 ▾]으로 펼친다.
+let noticeTimer = null;
+function notify(kind, title, items) {
+  const n = $("notice");
+  clearTimeout(noticeTimer);
+  if (!title) { n.innerHTML = ""; n.className = "notice"; return; }
+  items = items || [];
+  n.className = `notice ${kind || "idle"}`;
+  n.title = [title, ...items].join("\n");
+  n.innerHTML = `<span class="t">${esc(title)}</span>` +
+    (items.length ? `<button class="more">${items.length}건 ▾</button><ul class="drop hidden">${items.slice(0, 50).map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "") +
+    `<button class="close" title="닫기">×</button>`;
+  n.querySelector(".close").onclick = () => notify("", "", []);
+  const more = n.querySelector(".more");
+  if (more) more.onclick = (e) => { e.stopPropagation(); clearTimeout(noticeTimer); n.querySelector(".drop").classList.toggle("hidden"); };
+  if (kind === "ok" || kind === "idle") noticeTimer = setTimeout(() => {  // 잘 된 안내는 잠시 뒤 사라진다
+    const drop = n.querySelector(".drop");
+    if (!drop || drop.classList.contains("hidden")) notify("", "", []);
+  }, 9000);
+}
+function showBanner(kind, title, items) {
+  const b = $("banner");
+  b.className = "banner " + kind;
+  b.innerHTML = esc(title) +
+    (items && items.length ? "<ul>" + items.slice(0, 30).map(x => `<li>${esc(x)}</li>`).join("") +
+      (items.length > 30 ? `<li>… 외 ${items.length - 30}건</li>` : "") + "</ul>" : "");
+}
+function render(st) {
+  status = st;
+  const running = st.state === "running" || st.state === "stopping";
+  $("start").disabled = running;
+  $("stop").disabled = st.state !== "running";
+  $("reset").disabled = running;
+  $("export").disabled = st.state !== "done";
+  $("fusion-apply").disabled = !(fusionMode && st.state === "done");
+  applyLicenseLock();
+  const res = st.result;
+  const total = runInput ? runInput.parts.reduce((a, p) => a + (p.quantity ?? 1), 0) : 0;
+  $("s-gen").textContent = res ? res.generation : "–";
+  $("s-util").textContent = res ? (res.utilization * 100).toFixed(1) + "%" : "–";
+  $("s-used").textContent = res && res.used_utilization != null ? (res.used_utilization * 100).toFixed(1) + "%" : "–";
+  $("s-time").textContent = st.elapsed ? st.elapsed.toFixed(1) + "s" : "–";
+  $("s-placed").textContent = res ? `${res.placements.length} / ${total}` : "–";
+  $("s-sheets").textContent = res ? usedSheets(res).length : "–";
+
+  if (st.state === "error") showBanner("bad", "엔진 오류", st.errors);
+  else if (running) showBanner("running", st.state === "stopping" ? "중지하는 중…" :
+                               "실행 중 — 진행 중 결과는 아직 검증 전입니다", []);
+  else if (st.state === "done") {
+    if (st.check && st.check.length === 0) showBanner("ok", "체커 통과 — 겹침·원판 이탈·간격·구멍 위반 없음", []);
+    else showBanner("bad", `체커 위반 ${st.check.length}건 — 빨간색 파트를 확인하세요`, st.check);
+  }
+  const un = res ? res.unplaced : [];
+  $("unplaced").textContent = un.length
+    ? "미배치: " + un.map(u => `${u.part_id}#${u.instance}(${u.reason === "no_space" ? "공간 부족" : u.reason})`).join(", ") : "";
+  const cp = st.state === "done" ? st.cutpath : null;
+  $("cutpath").textContent = cp
+    ? `공통선 절단: 절단 길이 ${cp.before_m.toFixed(2)} m → ${cp.after_m.toFixed(2)} m (${cp.saved_pct.toFixed(1)}% 줄어듦)` : "";
+  renderTabs(res);
+  renderRemnant();
+  renderRuns(st);
+  draw();
+}
+function renderRuns(st) {
+  const box = $("runs");
+  const runs = st.runs || [];
+  if (!runs.length) { box.innerHTML = ""; return; }
+  const busy = st.state === "running" || st.state === "stopping";
+  box.innerHTML = `<span title="실행이 끝날 때마다 결과를 보관합니다 (최근 10개). 골라서 미리보기·DXF·Fusion 적용에 씁니다.">결과 기록</span>` +
+    runs.map(r => {
+      const pct = (r.used_utilization * 100).toFixed(1);
+      const title = `#${r.id} · ${r.at} · ${r.elapsed}초 · ${r.generation}세대 · 실사용 수율 ${pct}% · ` +
+        `원판 전체 수율 ${((r.utilization || 0) * 100).toFixed(1)}% · 원판 ${r.sheets}장 · 배치 ${r.placed}/${r.total}` +
+        (r.unplaced ? ` · 미배치 ${r.unplaced}` : "") + (r.violations ? ` · 검사 위반 ${r.violations}` : "") +
+        (r.best ? " · 실사용 수율 가장 높음" : "");
+      return `<button class="${r.id === st.run_id && !busy ? "on" : ""}" data-id="${r.id}" ${busy ? "disabled" : ""}
+        title="${esc(title)}">#${r.id} · ${pct}% · ${r.sheets}장${r.unplaced ? ` · 미배치 ${r.unplaced}` : ""}${r.best ? ' <span class="star">★</span>' : ""}</button>`;
+    }).join("");
+  box.querySelectorAll("button").forEach(b => b.onclick = async () => {
+    const r = await fetch("/api/runs/select", {method: "POST", headers: {"Content-Type": "application/json"},
+                                               body: JSON.stringify({id: Number(b.dataset.id)})});
+    const body = await r.json();
+    if (r.status !== 200) { showBanner("bad", "결과를 고르지 못했습니다", body.errors); return; }
+    runInput = body.input; cuts = {}; currentSheet = null; followResult = true;
+    render(body);
+  });
+}
+function usedSheets(res) {
+  const keys = [];
+  for (const p of res.placements) {
+    const k = `${p.sheet_id}#${p.sheet_index}`;
+    if (!keys.includes(k)) keys.push(k);
+  }
+  return keys;
+}
+function renderTabs(res) {
+  const tabs = $("tabs");
+  const keys = res && res.placements.length ? usedSheets(res) : [];
+  const all = (model.parts.length ? [PREVIEW] : []).concat(keys);
+  if (followResult && keys.length) { currentSheet = keys[0]; followResult = false; }
+  if (!all.includes(currentSheet)) currentSheet = keys[0] || all[0] || null;
+  tabs.innerHTML = all.map(k => {
+    const label = k === PREVIEW ? `파트 미리보기 · ${model.parts.length}종`
+      : `${k} · ${res.placements.filter(p => `${p.sheet_id}#${p.sheet_index}` === k).length}개`;
+    return `<button class="${k === currentSheet ? "on" : ""}" data-k="${esc(k)}">${esc(label)}</button>`;
+  }).join("");
+  tabs.querySelectorAll("button").forEach(b => b.onclick = () => {
+    currentSheet = b.dataset.k; renderTabs(status && status.result); renderRemnant(); draw();
+  });
+}
+
+// ================= 남는 영역 (잔재) =================
+const MIN_REMNANT = 100;  // 이보다 작은 띠는 기본으로 자르지 않음
+function remnantEntry(key) {
+  if (!status || status.state !== "done" || !status.remnants) return null;
+  return status.remnants.find(r => `${r.sheet_id}#${r.sheet_index}` === key) || null;
+}
+function cutOf(key) {
+  const e = remnantEntry(key);
+  if (!e) return null;
+  if (!cuts[key]) cuts[key] = {side: e.side || "none", cut_at: e.side ? e.cut_at : e.min_cut.right};
+  return cuts[key];
+}
+function cutCheck(e, c) {  // → {w, h, error}
+  if (!c || c.side === "none") return {w: 0, h: 0, error: null};
+  const limit = c.side === "right" ? e.sheet_width : e.sheet_height;
+  const min = e.min_cut[c.side];
+  if (!(c.cut_at >= min)) return {w: 0, h: 0, error: `파트에 너무 가깝습니다 (최소 ${min} mm)`};
+  if (!(c.cut_at < limit)) return {w: 0, h: 0, error: `원판 밖입니다 (원판 ${c.side === "right" ? "폭" : "높이"} ${limit} mm)`};
+  const w = c.side === "right" ? Math.floor(e.sheet_width - c.cut_at + 1e-6) : Math.floor(e.sheet_width);
+  const h = c.side === "right" ? Math.floor(e.sheet_height) : Math.floor(e.sheet_height - c.cut_at + 1e-6);
+  return {w, h, error: null};
+}
+function chosenCuts() {
+  const out = [];
+  for (const [key, c] of Object.entries(cuts)) {
+    const e = remnantEntry(key);
+    if (!e || c.side === "none" || cutCheck(e, c).error) continue;
+    out.push({sheet_id: e.sheet_id, sheet_index: e.sheet_index, side: c.side, cut_at: c.cut_at});
+  }
+  return out;
+}
+function renderRemnant() {
+  const box = $("remnant-box");
+  const e = currentSheet && currentSheet !== PREVIEW ? remnantEntry(currentSheet) : null;
+  if (!e) { box.innerHTML = ""; return; }
+  const c = cutOf(currentSheet);
+  const o = e.options;
+  const r = cutCheck(e, c);
+  const where = c.side === "right" ? "왼쪽에서" : "아래에서";
+  box.innerHTML = `<div class="remnant">
+    <b>남는 영역</b> · ${esc(e.sheet_id)}-${e.sheet_index + 1} (${e.sheet_width} × ${e.sheet_height} mm)
+    <div class="hint">오른쪽 띠 ${o.right.width} × ${o.right.height} mm · 위쪽 띠 ${o.top.width} × ${o.top.height} mm
+      ${e.side ? "" : ` · ${MIN_REMNANT} mm보다 작아 기본으로 자르지 않음`}</div>
+    <div class="lib-row">
+      <select id="cut-side">
+        <option value="right"${c.side === "right" ? " selected" : ""}>오른쪽 띠 자르기</option>
+        <option value="top"${c.side === "top" ? " selected" : ""}>위쪽 띠 자르기</option>
+        <option value="none"${c.side === "none" ? " selected" : ""}>자르지 않음</option>
+      </select>
+      ${c.side === "none" ? "" : `<span>절단 위치 (${where})</span>
+        <input id="cut-at" type="number" step="1" min="${e.min_cut[c.side]}" value="${c.cut_at}"> mm
+        <button class="small" id="cut-min" title="파트에 가장 가까운 위치 (잔재가 가장 큼)">최대 잔재</button>`}
+    </div>
+    ${c.side === "none" ? `<div class="hint">절단선을 만들지 않습니다.</div>`
+      : r.error ? `<div class="bad">절단 위치가 올바르지 않습니다: ${esc(r.error)}</div>`
+      : `<div class="lib-row"><span class="size">잔재 크기 <b>${r.w} × ${r.h} mm</b></span>
+           <button class="small" id="rem-save">잔재 목록에 저장</button></div>
+         <div class="hint">DXF 내보내기(REMNANT 레이어)와 Fusion 적용(잔재 절단선 스케치)에 이 절단선이 들어갑니다.</div>`}
+  </div>`;
+  $("cut-side").onchange = () => {
+    c.side = $("cut-side").value;
+    if (c.side !== "none") c.cut_at = e.min_cut[c.side];
+    renderRemnant(); draw();
+  };
+  if ($("cut-at")) $("cut-at").onchange = () => { c.cut_at = Math.round(Number($("cut-at").value)); renderRemnant(); draw(); };
+  if ($("cut-min")) $("cut-min").onclick = () => { c.cut_at = e.min_cut[c.side]; renderRemnant(); draw(); };
+  if ($("rem-save")) $("rem-save").onclick = () => {
+    const src = runInput.sheets.find(s => s.id === e.sheet_id) || {};
+    const item = {width: r.w, height: r.h, margin: src.margin ?? e.margin ?? 0,
+                  ...(e.thickness ? {thickness: e.thickness} : {}),
+                  from: `${String(e.sheet_id).replace(/ \[.*\]$/, "")}-${e.sheet_index + 1}`,
+                  date: new Date().toISOString().slice(0, 10)};
+    remnantLib.push(item);
+    renderRemnantLib();
+    settings = {...settings, remnants: remnantLib}; postSettings();
+    showBanner("ok", `잔재 ${r.w} × ${r.h} mm 를 잔재 원판 목록에 저장했습니다`,
+               ["원판 아래 '잔재 원판'에서 [추가]를 누르면 다음 작업의 원판으로 씁니다."]);
+  };
+}
+function remnantLabel(s) {
+  return `${s.width} × ${s.height}${s.thickness ? ` · ${s.thickness}T` : ""} · ${s.date || ""}${s.from ? ` (${s.from})` : ""}`;
+}
+function renderRemnantLib() {
+  $("rem-select").innerHTML = remnantLib.length
+    ? remnantLib.map((s, i) => `<option value="${i}">${esc(remnantLabel(s))}</option>`).join("")
+    : `<option value="">저장된 잔재 없음 — 네스팅 후 '남는 영역'에서 저장</option>`;
+  $("rem-add").disabled = $("rem-del").disabled = !remnantLib.length;
+}
+$("rem-add").onclick = () => {
+  const s = remnantLib[Number($("rem-select").value)];
+  if (!s) return;
+  const ids = new Set(model.sheets.map(x => x.id));
+  let n = 1; while (ids.has(`잔재${n}`)) n++;
+  model.sheets.push({id: `잔재${n}`, width: s.width, height: s.height, count: 1, margin: s.margin ?? 0,
+                     ...(s.thickness ? {thickness: s.thickness} : {})});
+  renderSheets(); writeJson();
+  notify("idle", `잔재 ${s.width} × ${s.height} mm 를 원판 표에 넣었습니다`,
+             ["작은 원판부터 채우므로 잔재가 먼저 쓰입니다. 다 쓴 잔재는 목록에서 [삭제]하세요."]);
+};
+$("rem-del").onclick = () => {
+  const i = Number($("rem-select").value);
+  if (!remnantLib[i]) return;
+  remnantLib.splice(i, 1);
+  renderRemnantLib();
+  settings = {...settings, remnants: remnantLib}; postSettings();
+};
+
+// ================= 캔버스 =================
+const palette = ["#93c5fd","#86efac","#fcd34d","#f9a8d4","#c4b5fd","#5eead4","#fdba74","#a5b4fc","#bef264","#fda4af"];
+function colorFor(id) { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return palette[h % palette.length]; }
+function transform(ring, rot, x, y) {
+  const r = rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  return ring.map(([px, py]) => [px * c - py * s + x, px * s + py * c + y]);
+}
+function violatingLabels() {
+  const set = new Set();
+  if (!status || !status.check) return set;
+  for (const v of status.check) {
+    const body = v.split(":").slice(1).join(":");
+    for (const lab of body.split("~")) set.add(lab.trim());
+  }
+  return set;
+}
+function getCss(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function draw() {
+  const cv = $("cv"), wrap = cv.parentElement;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = wrap.clientWidth * dpr; cv.height = wrap.clientHeight * dpr;
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  ctx.clearRect(0, 0, W, H);
+  if (currentSheet === PREVIEW) { drawPreview(ctx, W, H); return; }
+  if (!runInput || !status || !status.result || !currentSheet) return;
+
+  const cut = currentSheet.lastIndexOf("#");
+  const sid = currentSheet.slice(0, cut), sidx = Number(currentSheet.slice(cut + 1));
+  const sheet = runInput.sheets.find(s => s.id === sid);
+  if (!sheet) return;
+  const pad = 28;
+  const scale = Math.min((W - pad * 2) / sheet.width, (H - pad * 2) / sheet.height);
+  const ox = (W - sheet.width * scale) / 2, oy = (H + sheet.height * scale) / 2;
+  const tx = ([x, y]) => [ox + x * scale, oy - y * scale];  // 원점 좌하단
+
+  ctx.fillStyle = getCss("--sheet"); ctx.strokeStyle = getCss("--sheet-line"); ctx.lineWidth = 1.5;
+  ctx.fillRect(ox, oy - sheet.height * scale, sheet.width * scale, sheet.height * scale);
+  ctx.strokeRect(ox, oy - sheet.height * scale, sheet.width * scale, sheet.height * scale);
+  const m = sheet.margin || 0;
+  if (m > 0) {
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = "#c3c7ce";
+    ctx.strokeRect(ox + m * scale, oy - (sheet.height - m) * scale,
+                   (sheet.width - 2 * m) * scale, (sheet.height - 2 * m) * scale);
+    ctx.setLineDash([]);
+  }
+  ctx.fillStyle = getCss("--muted"); ctx.font = "11px Segoe UI, Malgun Gothic";
+  ctx.fillText(`${sheet.id}  ${sheet.width} × ${sheet.height} mm · 테두리 여유 ${m} mm`, ox, oy - sheet.height * scale - 8);
+
+  const rc = cutOf(currentSheet), re_ = remnantEntry(currentSheet);
+  if (rc && re_ && rc.side !== "none" && !cutCheck(re_, rc).error) {
+    const r = cutCheck(re_, rc);
+    const [x0, y0] = rc.side === "right" ? [rc.cut_at, 0] : [0, rc.cut_at];
+    const [ax, ay] = tx([x0, y0 + (rc.side === "right" ? sheet.height : sheet.height - rc.cut_at)]);
+    ctx.fillStyle = "rgba(37, 99, 235, 0.07)";
+    ctx.fillRect(ax, ay, (sheet.width - x0) * scale, (sheet.height - y0) * scale);
+    ctx.setLineDash([8, 5]); ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    const [p0, p1] = rc.side === "right" ? [[rc.cut_at, 0], [rc.cut_at, sheet.height]] : [[0, rc.cut_at], [sheet.width, rc.cut_at]];
+    ctx.moveTo(...tx(p0)); ctx.lineTo(...tx(p1)); ctx.stroke(); ctx.setLineDash([]);
+    const [cx, cy] = tx([(x0 + sheet.width) / 2, (y0 + sheet.height) / 2]);
+    ctx.fillStyle = "#1d4ed8"; ctx.font = "12px Segoe UI, Malgun Gothic"; ctx.textAlign = "center";
+    ctx.fillText(`잔재 ${r.w} × ${r.h} mm`, cx, cy); ctx.textAlign = "left";
+  }
+
+  const parts = Object.fromEntries(runInput.parts.map(p => [p.id, p]));
+  const bad = violatingLabels();
+  for (const pl of status.result.placements) {
+    if (pl.sheet_id !== sid || pl.sheet_index !== sidx) continue;
+    const part = parts[pl.part_id]; if (!part) continue;
+    const label = `${pl.part_id}#${pl.instance}`;
+    const isBad = bad.has(label);
+    ctx.beginPath();
+    for (const ring of [part.outer, ...(part.holes || [])]) {
+      const pts = transform(ring, pl.rotation, pl.x, pl.y).map(tx);
+      pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.closePath();
+    }
+    ctx.fillStyle = isBad ? "#fca5a5" : colorFor(pl.part_id);
+    ctx.fill("evenodd");
+    ctx.strokeStyle = isBad ? getCss("--bad") : "#475569"; ctx.lineWidth = isBad ? 2 : 1;
+    ctx.stroke();
+    if (part.pockets && part.pockets.length)
+      drawPockets(ctx, {pockets: part.pockets.map(pk => ({...pk, ring: transform(pk.ring, pl.rotation, pl.x, pl.y)}))}, tx, scale);
+    if (scale * 20 > 14) {
+      const xs = transform(part.outer, pl.rotation, pl.x, pl.y);
+      const cx = xs.reduce((a, p) => a + p[0], 0) / xs.length, cy = xs.reduce((a, p) => a + p[1], 0) / xs.length;
+      const [lx, ly] = tx([cx, cy]);
+      ctx.fillStyle = "#1f2937"; ctx.font = "10px Segoe UI, Malgun Gothic"; ctx.textAlign = "center";
+      ctx.fillText(label, lx, ly + 3); ctx.textAlign = "left";
+    }
+  }
+}
+function drawPockets(ctx, part, tx, scale) {  // 포켓: 어둡게 + 점선 + 깊이
+  for (const pk of part.pockets || []) {
+    const pts = pk.ring.map(tx);
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.closePath();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.22)"; ctx.fill();
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = "#334155"; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+    const b = ringBox(pk.ring);
+    if ((b.x1 - b.x0) * scale > 34 && (b.y1 - b.y0) * scale > 14) {
+      const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
+      ctx.fillStyle = "#0f172a"; ctx.font = "10px Segoe UI, Malgun Gothic"; ctx.textAlign = "center";
+      ctx.fillText(`${fmt(pk.depth)}mm`, (Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2 + 3);
+      ctx.textAlign = "left";
+    }
+  }
+}
+function drawPreview(ctx, W, H) {
+  // 편집 중인 파트를 실제 비율로 줄지어 보여준다 (배치 결과가 아님).
+  const parts = model.parts;
+  ctx.fillStyle = getCss("--muted"); ctx.font = "12px Segoe UI, Malgun Gothic";
+  if (!parts.length) { ctx.fillText("파트가 없습니다. DXF/SVG를 올리거나 Fusion 바디를 추가하세요.", 20, 28); return; }
+
+  const boxes = parts.map(p => {
+    const xs = p.outer.map(q => q[0]), ys = p.outer.map(q => q[1]);
+    return {p, minx: Math.min(...xs), miny: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys)};
+  });
+  // 키 큰 것부터 줄 단위로 촘촘히 채우고(선반 배치), 캔버스에 가장 크게 보이는 줄 폭을 고른다.
+  const order = [...boxes].sort((a, b) => b.h - a.h);
+  const gap = Math.max(...boxes.map(b => Math.max(b.w, b.h))) * 0.05;
+  const pad = 16, top = 26;
+  const availW = W - pad * 2, availH = H - top - pad;
+  function shelf(rowW) {
+    let x = 0, y = 0, rowH = 0;           // 레이아웃은 mm, y는 아래로 증가
+    const pos = [];
+    for (const b of order) {
+      if (x > 0 && x + b.w > rowW) { x = 0; y += rowH + gap; rowH = 0; }
+      pos.push([b, x, y]); x += b.w + gap; rowH = Math.max(rowH, b.h);
+    }
+    const tw = Math.max(...pos.map(([b, px]) => px + b.w)), th = Math.max(...pos.map(([b, , py]) => py + b.h));
+    return {pos, tw, th, scale: Math.min(availW / tw, availH / th)};
+  }
+  const minRow = Math.max(...boxes.map(b => b.w));
+  const sumRow = boxes.reduce((a, b) => a + b.w + gap, 0);
+  let layout = shelf(minRow);
+  for (let i = 1; i <= 24; i++) {
+    const cand = shelf(minRow + (sumRow - minRow) * i / 24);
+    if (cand.scale > layout.scale) layout = cand;
+  }
+  const {pos, tw, th, scale} = layout;
+  const ox = pad + (availW - tw * scale) / 2, oy = top + (availH - th * scale) / 2;
+  ctx.fillText(`파트 미리보기 · ${parts.length}종`, 14, 18);
+
+  previewHits = [];
+  for (const [b, lx, ly] of pos) {
+    // 파트 좌표(y 위쪽)를 화면(y 아래쪽)으로: 파트 bbox 위쪽이 상자 위쪽에 오도록 뒤집는다.
+    const tx = ([px, py]) => [ox + (lx + px - b.minx) * scale, oy + (ly + (b.h - (py - b.miny))) * scale];
+    ctx.beginPath();
+    for (const ring of [b.p.outer, ...(b.p.holes || [])]) {
+      ring.map(tx).forEach(([qx, qy], i) => i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy));
+      ctx.closePath();
+    }
+    ctx.fillStyle = colorFor(b.p.id); ctx.fill("evenodd");
+    ctx.strokeStyle = "#475569"; ctx.lineWidth = 1; ctx.stroke();
+    drawPockets(ctx, b.p, tx, scale);
+    if (innerHi && model.parts[innerHi.part] === b.p) {
+      ctx.beginPath();
+      innerHi.ring.map(tx).forEach(([qx, qy], i) => i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy));
+      ctx.closePath(); ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 3; ctx.stroke();
+    }
+    const holes = (b.p.holes || []).length + (b.p.pockets || []).length;
+    previewHits.push({x0: ox + lx * scale, y0: oy + ly * scale, x1: ox + (lx + b.w) * scale, y1: oy + (ly + b.h) * scale,
+                      text: `${b.p.id} · ${fmt(b.w)} × ${fmt(b.h)} mm${holes ? ` · ${innerSummary(b.p)}` : ""} · 수량 ${b.p.quantity ?? 1}`});
+  }
+}
+// 미리보기: 파트 정보는 형상 아래 글자 대신 마우스를 올렸을 때만 보여준다.
+let previewHits = [];
+$("cv").addEventListener("mousemove", (e) => {
+  if (currentSheet !== PREVIEW) { $("cv").title = ""; return; }
+  const r = $("cv").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const hit = previewHits.find(h => x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1);
+  $("cv").title = hit ? hit.text : "";
+});
+window.addEventListener("resize", draw);
+
+// ================= 시작 =================
+(async () => {
+  await detectFusion();
+  await loadSettings();
+  restoreCamSettings();
+  $("cam-setup").onchange = () => { $("cam-opts").classList.toggle("hidden", !$("cam-setup").checked); saveCamSettings(); };
+  $("cam-type").onchange = saveCamSettings;
+  $("engrave").onchange = () => { $("engrave-opts").classList.toggle("hidden", !$("engrave").checked); saveCamSettings(); };
+  $("engrave-h").onchange = saveCamSettings;
+  $("z-origin").onchange = saveCamSettings;
+  if (settings.unit) $("unit").value = settings.unit;
+  const st = await (await fetch("/api/status")).json();
+  if (st.state !== "idle" && st.input) {
+    setModel(clone(st.input));
+    runInput = st.input;
+    render(st);
+    if (st.state === "running") startPolling();
+  } else {
+    setModel(blankModel());  // 지난번 가공 값·원판 목록으로 시작
+  }
+  loadLicense();
+  loadJobList();
+  setInterval(loadLicense, 60 * 1000);  // 더블클릭 등록·날짜 변경 반영
+})();
+</script>
+</body>
+</html>

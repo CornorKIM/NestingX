@@ -1,0 +1,13 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "6f1c2b7e-4d3a-4e8b-9c51-2a7d0e9b3f64",
+  "author": "NestKit",
+  "description": {
+    "": "True-shape nesting for flat parts (NestKit, development build)"
+  },
+  "version": "0.1.24",
+  "runOnStartup": false,
+  "supportedOS": "windows",
+  "editEnabled": true
+}

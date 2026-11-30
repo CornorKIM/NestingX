@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.superpowers/
+dist/
+secrets/
+license.json
+binding.dat
+license.nkey
+pending.nkey
