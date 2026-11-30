@@ -132,10 +132,20 @@ def nest(
     data: dict,
     progress_cb: Callable[[dict], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    stage_cb: Callable[[dict], None] | None = None,
 ) -> dict:
+    """stage_cb: 계산 단계 알림 {"stage": "prepare"|"place"|"optimize", "done", "total"} (진행 막대용)."""
     parts, sheets, config = parse_input(data)
     half = config.effective_gap / 2.0
-    prep_by_id = {p.id: prepare_part(p, half) for p in parts}
+
+    def stage(name: str, done: int, total: int) -> None:
+        if stage_cb:
+            stage_cb({"stage": name, "done": done, "total": total})
+
+    prep_by_id = {}
+    for i, p in enumerate(parts, 1):
+        prep_by_id[p.id] = prepare_part(p, half)
+        stage("prepare", i, len(parts))
 
     # 실행 전 검증: 어떤 시트/회전에도 들어가지 않는 파트
     too_big = [
@@ -213,16 +223,19 @@ def nest(
     def on_gen(gen: int, outcome: PlacementOutcome) -> None:
         chosen = pick(outcome)
         best["gen"], best["outcome"] = gen, chosen
+        stage("optimize", gen, 0)
         if progress_cb:
             progress_cb(_to_dict(gen, chosen))
 
     # 세대 0: 탐욕(항등 순열) 기준선 — 중지 시에도 항상 결과가 있도록 먼저 계산
     # (중지 요청은 기준선 계산 중에도 인스턴스 단위로 반영된다: FR-3.6)
+    # 배열 시간은 보지 않는다 — 시간이 모자라 파트가 미배치로 남지 않게 첫 배치는 끝까지 마친다.
     try:
         baseline = place_all(
             instances, list(range(len(instances))), [None if None in a else a[0] for a in allowed], sheets, config, cache,
-            should_stop=hard_stop,
+            should_stop=user_stop, on_placed=lambda d, t: stage("place", d, t),
         )
+        stage("place", len(instances), len(instances))
         floor["outcome"] = baseline
         # 같은 파트만 있으면 열 무늬 배치(한 열을 ㄱ·ㄴ으로 쌓고 반복)도 만들어 비교
         try:
@@ -232,6 +245,7 @@ def nest(
         if _prefer_pattern(pattern, baseline, widest_sheet):
             floor.update(outcome=pattern, pattern=True)
         best["gen"], best["outcome"] = 0, floor["outcome"]
+        stage("optimize", 0, 0)
         if progress_cb:
             progress_cb(_to_dict(0, floor["outcome"]))
         if hard_stop():

@@ -278,7 +278,9 @@ def place_all(
     config: Config,
     cache: NfpCache,
     should_stop=None,
+    on_placed=None,
 ) -> PlacementOutcome:
+    """on_placed(done, total): 인스턴스 하나를 다룰 때마다 (진행 표시용)."""
     # 인스턴스 번호 (preps 인덱스 순서, 파트별 0부터)
     counters: dict[str, int] = {}
     instance_of: list[int] = []
@@ -300,7 +302,9 @@ def place_all(
     unplaced: list[Unplaced] = []
     unplaced_area = 0.0
 
-    for idx in order:
+    for done, idx in enumerate(order):
+        if on_placed is not None:
+            on_placed(done, len(order))
         prep = preps[idx]
         if should_stop is not None and should_stop():
             # 중지: 남은 인스턴스는 미배치로 기록하고 즉시 부분 결과 반환 (FR-3.6)

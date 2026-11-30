@@ -110,3 +110,30 @@ def test_engine_process_roundtrip():
     assert time.monotonic() - t0 <= 2.0
     assert check_result(_copy(), final) == []
     assert not proc.is_alive()
+
+
+def test_stage_cb_reports_prepare_place_optimize():
+    data = _copy()
+    data["config"]["time_limit_s"] = 2
+    seen = []
+    nest(data, stage_cb=seen.append)
+    by = {}
+    for ev in seen:
+        by.setdefault(ev["stage"], []).append(ev)
+    assert by["prepare"][-1]["done"] == by["prepare"][-1]["total"] == len(data["parts"])
+    n_instances = sum(p["quantity"] for p in data["parts"])
+    assert by["place"][-1]["done"] == by["place"][-1]["total"] == n_instances
+    assert by.get("optimize")
+
+
+def test_baseline_finishes_even_if_time_limit_is_tiny():
+    """배열 시간이 첫 배치보다 짧아도 시간 때문에 미배치가 생기지 않는다 (실사용: 25개 'stopped')."""
+    data = {
+        "parts": [{"id": f"q{i}", "outer": [[0, 0], [30 + i, 0], [30 + i, 25], [0, 25]],
+                   "quantity": 6, "rotations": [0, 90, 180, 270]} for i in range(10)],
+        "sheets": [{"id": "s1", "width": 1000, "height": 500, "count": 5, "margin": 0}],
+        "config": {"tool_diameter": 4.0, "time_limit_s": 0.01, "seed": 2},
+    }
+    result = nest(data)
+    assert result["unplaced"] == []
+    assert check_result(data, result) == []
