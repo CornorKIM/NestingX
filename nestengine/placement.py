@@ -275,10 +275,10 @@ def _nfp_blocked(
     for q in others:
         # NFP(회전 r의 A, 회전 r의 B) = NFP(A, B)를 r만큼 돌린 것 → 상대 회전이 같으면 한 번만 계산한다.
         rel = round((rot - q.rotation) % 360.0, 6)
-        base = cache.get(("nfp", q.prep.part.id, prep.part.id, rel),
+        base = cache.get(("nfp", q.prep.shape or q.prep.part.id, prep.shape or prep.part.id, rel),
                          lambda q=q, rel=rel: nfp(list(q.prep.comp_outer), _rotated_comp(prep, rel)))
         if q.rotation % 360.0:
-            rings = cache.get(("nfp-rot", q.prep.part.id, prep.part.id, rel, q.rotation),
+            rings = cache.get(("nfp-rot", q.prep.shape or q.prep.part.id, prep.shape or prep.part.id, rel, q.rotation),
                               lambda b=base, r=q.rotation: [rotate_deg(ring, r) for ring in b])
         else:
             rings = base
@@ -347,7 +347,8 @@ def place_all(
                         hx0, hy0, hx1, hy1 = bbox(hole_rot)
                         if mx1 - mx0 > hx1 - hx0 + 1e-9 or my1 - my0 > hy1 - hy0 + 1e-9:
                             continue
-                        region_key = ("ifph", host.prep.part.id, host.rotation, hi, prep.part.id, rot)
+                        region_key = ("ifph", host.prep.shape or host.prep.part.id, host.rotation, hi,
+                                      prep.shape or prep.part.id, rot)
                         region_local = cache.get(
                             region_key, lambda h=hole_rot, m=comp_rot: ifp_ring(h, m)
                         )

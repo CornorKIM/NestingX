@@ -128,6 +128,37 @@ def _to_dict(generation: int, outcome: PlacementOutcome) -> dict:
     )
 
 
+SHAPE_TOL = 0.005  # mm — 이보다 덜 다르면 같은 모양 (체커 간격 허용오차 0.01mm보다 작게)
+
+
+def _same_ring(a, b, tol: float = SHAPE_TOL) -> bool:
+    """점 수가 같고, 시작점을 돌려 맞추면 모든 점이 tol 안에서 같다."""
+    n = len(a)
+    if n != len(b):
+        return False
+    for s in range(n):
+        if abs(a[0][0] - b[s][0]) <= tol and abs(a[0][1] - b[s][1]) <= tol and all(
+                abs(a[i][0] - b[(i + s) % n][0]) <= tol and abs(a[i][1] - b[(i + s) % n][1]) <= tol
+                for i in range(n)):
+            return True
+    return False
+
+
+def assign_shape_ids(preps) -> None:
+    """같은 모양(계산용 외곽·구멍)의 파트에 같은 shape 값을 준다 — 이름만 다른 복사본이 NFP를 나눠 쓴다.
+    DXF에서 같은 글자가 여러 번 들어오면 파트가 따로 생기고 좌표도 0.005mm쯤 달라진다."""
+    reps: list = []
+    for pr in preps:
+        for rep in reps:
+            if (_same_ring(pr.comp_outer, rep.comp_outer) and len(pr.comp_holes) == len(rep.comp_holes)
+                    and all(_same_ring(h, g) for h, g in zip(pr.comp_holes, rep.comp_holes))):
+                pr.shape = rep.shape
+                break
+        else:
+            pr.shape = pr.part.id
+            reps.append(pr)
+
+
 def nest(
     data: dict,
     progress_cb: Callable[[dict], None] | None = None,
@@ -146,6 +177,7 @@ def nest(
     for i, p in enumerate(parts, 1):
         prep_by_id[p.id] = prepare_part(p, half)
         stage("prepare", i, len(parts))
+    assign_shape_ids(list(prep_by_id.values()))
 
     # 실행 전 검증: 어떤 시트/회전에도 들어가지 않는 파트
     too_big = [

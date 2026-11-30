@@ -25,6 +25,7 @@ class PreparedPart:
     comp_outer: Ring          # 외곽을 half_gap 팽창한 계산용 형상 (CCW)
     comp_holes: tuple[Ring, ...]  # 구멍을 half_gap 수축한 계산용 형상 (CCW), 소멸 시 제외
     area: float               # 원본 외곽 면적 (양수)
+    shape: str = ""           # 같은 모양끼리 같은 값 — NFP 캐시 열쇠 (engine.assign_shape_ids)
 
 
 # 꼭짓점이 많은 외곽(물결·곡선)은 NFP 계산이 꼭짓점 수의 제곱으로 느려진다 (286개 → 한 번에 10초).

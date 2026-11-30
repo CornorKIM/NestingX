@@ -137,3 +137,24 @@ def test_baseline_finishes_even_if_time_limit_is_tiny():
     result = nest(data)
     assert result["unplaced"] == []
     assert check_result(data, result) == []
+
+
+def test_identical_copies_share_nfp_cache():
+    """DXF에서 같은 모양 여러 개가 이름만 다른 파트로 들어오면(실사용 27개 중 같은 모양 17종) NFP를 모양마다 한 번만."""
+    from nestengine.engine import assign_shape_ids
+    from nestengine.io_json import parse_input
+    from nestengine.offset import prepare_part
+
+    sq = [[0, 0], [40, 0], [40, 30], [0, 30]]
+    noisy = [[x + 0.003, y - 0.004] for x, y in sq]          # 같은 모양 (DXF 반올림 차이)
+    shifted = sq[2:] + sq[:2]                                  # 같은 모양, 시작점만 다름
+    other = [[0, 0], [41, 0], [41, 30], [0, 30]]               # 1mm 다른 모양
+    data = {"parts": [{"id": n, "outer": o, "quantity": 1, "rotations": [0]} for n, o in
+                      (("a", sq), ("b", noisy), ("c", shifted), ("d", other))],
+            "sheets": [{"id": "s", "width": 500, "height": 500, "count": 1, "margin": 0}],
+            "config": {"tool_diameter": 6, "time_limit_s": 1}}
+    parts, _, config = parse_input(data)
+    preps = [prepare_part(p, config.effective_gap / 2) for p in parts]
+    assign_shape_ids(preps)
+    ids = [pr.shape for pr in preps]
+    assert ids[0] == ids[1] == ids[2] and ids[3] != ids[0]
