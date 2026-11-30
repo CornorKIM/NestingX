@@ -411,3 +411,78 @@ def test_cut_pockets(bridge):
     assert comp.made[0].name == "P#0 포켓1 2.5mm" and len(comp.made[0].lines) == 4
     assert adds[0].op == "cut" and adds[0].participantBodies == [body]
     assert adds[0].ext == (("dist", ("real", 0.25)), "neg") and adds[1].ext[0][1] == ("real", 0.4)
+
+
+# ---- Fusion에서 원본 선택 (/api/fusion/select) ----
+class _Sel:
+    def __init__(self):
+        self.items = []
+
+    def clear(self):
+        self.items = []
+
+    def add(self, ent):
+        self.items.append(ent)
+
+
+def _select_bridge(bridge, monkeypatch, comps, tokens=None):
+    """가짜 디자인: comps = [[FakeSk, ...], ...] (컴포넌트별 스케치), tokens = {토큰: 엔티티}."""
+    fusion = sys.modules["adsk.fusion"]
+    monkeypatch.setattr(fusion, "Sketch", types.SimpleNamespace(cast=lambda e: e if isinstance(e, FakeSk) else None),
+                        raising=False)
+    monkeypatch.setattr(fusion, "BRepBody", types.SimpleNamespace(cast=lambda e: None), raising=False)
+    sel = _Sel()
+    app = types.SimpleNamespace(userInterface=types.SimpleNamespace(activeSelections=sel))
+    fb = bridge.FusionBridge(app, runner=None)
+
+    def by_name(sketches):
+        return lambda name: next((s for s in sketches if s.name == name), None)
+
+    design = types.SimpleNamespace(
+        allComponents=[types.SimpleNamespace(sketches=types.SimpleNamespace(itemByName=by_name(s))) for s in comps],
+        findEntityByToken=lambda t: [(tokens or {})[t]] if t in (tokens or {}) else [])
+    fb._design = lambda: design
+    return fb, sel
+
+
+def test_sketch_part_source_keeps_token(bridge):
+    sk = FakeSk("Sketch1", [])
+    sk.entityToken = "tok-A"
+    sk.profiles = [_profile(sk, _loop(True, *_rect_curves(100, 0, 110, 5)))]
+    parts, _ = _call_sketch_parts(bridge, [], [sk])
+    assert parts[0]["source"] == {"kind": "sketch", "sketch": "Sketch1", "token": "tok-A"}
+
+
+def test_select_sketch_by_token_not_first_same_name(bridge, monkeypatch):
+    root_sk, sub_sk = FakeSk("Sketch1"), FakeSk("Sketch1")
+    fb, sel = _select_bridge(bridge, monkeypatch, [[root_sk], [sub_sk]], {"tok-B": sub_sk})
+    assert fb._select({"kind": "sketch", "sketch": "Sketch1", "token": "tok-B"}) == {"selected": 1}
+    assert sel.items == [sub_sk]
+
+
+def test_select_sketch_ambiguous_name_without_token_selects_nothing(bridge, monkeypatch):
+    fb, sel = _select_bridge(bridge, monkeypatch, [[FakeSk("Sketch1")], [FakeSk("Sketch1")]])
+    assert fb._select({"kind": "sketch", "sketch": "Sketch1"}) == {"selected": 0}
+    assert sel.items == []
+
+
+def test_select_sketch_unique_name_fallback(bridge, monkeypatch):
+    only = FakeSk("Plate")
+    fb, sel = _select_bridge(bridge, monkeypatch, [[FakeSk("Sketch1")], [only]])
+    assert fb._select({"kind": "sketch", "sketch": "Plate"}) == {"selected": 1}
+    assert sel.items == [only]
+
+
+def test_select_none_clears_selection(bridge, monkeypatch):
+    fb, sel = _select_bridge(bridge, monkeypatch, [])
+    sel.items = ["old"]
+    assert fb._select(None) == {"selected": 0}
+    assert sel.items == []
+
+
+def test_body_keys_differ_between_addin_sessions(bridge):
+    """Fusion을 다시 켜도 예전 작업 파일의 키(b1…)가 새 바디를 가리키면 안 된다."""
+    a = bridge.FusionBridge(types.SimpleNamespace(), runner=None)
+    b = bridge.FusionBridge(types.SimpleNamespace(), runner=None)
+    assert a._new_key() != b._new_key()
+    assert a._new_key() != a._new_key()

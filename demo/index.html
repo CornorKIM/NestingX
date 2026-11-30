@@ -1069,7 +1069,8 @@ async function openJob(payload) {
                                             body: JSON.stringify(payload)});
     const body = await r.json();
     if (r.status !== 200) { jobNote("bad", "작업을 불러오지 못했습니다", body.errors); return; }
-    cuts = {};
+    cuts = {}; viewKey = null;  // 새 작업: 맞춤 보기로, 고른 파트 해제
+    if (picked) setPicked(null);
     applyJobUi(body.ui || {});
     setModel(clone(body.model));
     $("job-name").value = body.name;
@@ -1515,6 +1516,7 @@ function zoomAt(mx, my, factor) {
 function canvasPoint(e) { const r = $("cv").getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 $("cv").addEventListener("wheel", (e) => {
   e.preventDefault();
+  if (!e.deltaY) return;  // 가로 밀기(터치패드)는 확대·축소가 아님
   const [x, y] = canvasPoint(e);
   zoomAt(x, y, e.deltaY < 0 ? 1.2 : 1 / 1.2);
 }, {passive: false});
@@ -1568,8 +1570,9 @@ function pickAt(x, y) {  // 화면 좌표 → 그 자리의 파트 (구멍 안�
 function prunePick() {  // 파트 삭제·새 결과로 대상이 사라졌으면 조용히 해제
   if (!picked) return;
   const placements = status && status.result ? status.result.placements : [];
-  const gone = currentSheet === PREVIEW ? !model.parts.some(p => p.id === picked.part)
-    : !placements.some(pl => pl.part_id === picked.part && (picked.instance === null || pl.instance === picked.instance));
+  // 표에서 고른 파트(instance 없음)는 배치되지 않았어도 남긴다 — 정보 줄에 "배치 안 됨"
+  const gone = currentSheet === PREVIEW || picked.instance === null ? !partById(picked.part)
+    : !placements.some(pl => pl.part_id === picked.part && pl.instance === picked.instance);
   if (gone) { picked = null; pickNote = ""; markPickedRow(); renderPickInfo(); }
 }
 function markPickedRow() {
@@ -1588,7 +1591,8 @@ function renderPickInfo() {
       : placements.find(q => q.part_id === picked.part && q.instance === picked.instance);
     if (pl) parts.push(`위치 x ${pl.x.toFixed(1)}, y ${pl.y.toFixed(1)} mm`, `회전 ${fmt(pl.rotation)}°`,
                        `원판 ${String(pl.sheet_id).replace(/ \[.*\]$/, "")}-${pl.sheet_index + 1}`);
-    parts.push(`같은 파트 ${placements.filter(q => q.part_id === picked.part).length}개`);
+    const n = placements.filter(q => q.part_id === picked.part).length;
+    parts.push(n ? `같은 파트 ${n}개` : "배치 안 됨");
   } else {
     if ((p.holes || []).length + (p.pockets || []).length) parts.push(innerSummary(p));
     parts.push(`수량 ${p.quantity ?? 1}`);
@@ -1600,7 +1604,8 @@ async function setPicked(p) {
   const prev = picked;
   picked = p;
   if (!p || !prev || prev.part !== p.part) pickNote = "";
-  markPickedRow(); draw(); renderPickInfo();
+  markPickedRow(); draw();
+  if (picked !== p) return;  // 그리는 중에 대상이 사라져 해제됨 — Fusion에도 알리지 않음
   if (!fusionMode || (!p && !prev) || (p && prev && prev.part === p.part)) return;
   const part = p && partById(p.part);
   const src = part && part.source && ["fusion", "sketch"].includes(part.source.kind) ? part.source : null;
@@ -1634,6 +1639,7 @@ function draw() {
   ctx.clearRect(0, 0, W, H);
   if (currentSheet !== viewKey) { viewKey = currentSheet; view = {k: 1, dx: 0, dy: 0}; }
   prunePick();
+  renderPickInfo();  // 탭·결과가 바뀌면 정보 줄도 그 화면 기준으로
   sheetHits = [];
   if (currentSheet === PREVIEW) { drawPreview(ctx, W, H); return; }
   if (!runInput || !status || !status.result || !currentSheet) return;

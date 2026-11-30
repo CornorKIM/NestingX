@@ -119,6 +119,7 @@ class FusionBridge:
         self.runner = runner
         self.sources: dict[str, adsk.fusion.BRepBody] = {}
         self.counter = 0
+        self.session = uuid.uuid4().hex[:6]  # 키가 Fusion을 다시 켠 뒤의 예전 작업 파일과 겹치지 않게
 
     def info(self) -> dict:
         return self.runner.call(self._info)
@@ -133,6 +134,10 @@ class FusionBridge:
         """파트의 원본(바디·스케치)을 Fusion 화면에서 선택한다. None이면 선택만 비운다."""
         return self.runner.call(self._select, source)
 
+    def _new_key(self) -> str:
+        self.counter += 1
+        return f"b{self.session}-{self.counter}"
+
     def _select(self, source: dict | None) -> dict:
         sel = self.app.userInterface.activeSelections
         sel.clear()
@@ -141,15 +146,27 @@ class FusionBridge:
         ent = None
         if source.get("kind") == "fusion":
             ent = self._resolve(source)
-        elif source.get("kind") == "sketch" and source.get("sketch"):
-            for comp in self._design().allComponents:
-                ent = comp.sketches.itemByName(source["sketch"])
-                if ent:
-                    break
+        elif source.get("kind") == "sketch":
+            ent = self._resolve_sketch(source)
         if not ent:
             return {"selected": 0}
         sel.add(ent)
         return {"selected": 1}
+
+    def _resolve_sketch(self, source: dict):
+        """토큰으로 찾고, 없으면 이름이 하나뿐일 때만 (이름이 같은 스케치가 여럿이면 틀리게 고르지 않음)."""
+        design = self._design()
+        token = source.get("token")
+        if token:
+            for e in design.findEntityByToken(token):
+                sk = adsk.fusion.Sketch.cast(e)
+                if sk:
+                    return sk
+        name = source.get("sketch")
+        if not name:
+            return None
+        found = [sk for sk in (c.sketches.itemByName(name) for c in design.allComponents) if sk]
+        return found[0] if len(found) == 1 else None
 
     # -- 메인 스레드 -----------------------------------------------------
     def _design(self) -> adsk.fusion.Design:
@@ -213,7 +230,7 @@ class FusionBridge:
             sk = prof.parentSketch
             try:
                 outer, holes = self._profile_rings(prof)
-                found.append({"sketch": sk.name, "outer": outer, "holes": holes})
+                found.append({"sketch": sk.name, "token": getattr(sk, "entityToken", ""), "outer": outer, "holes": holes})
             except ValueError as e:
                 warnings.append(f"{sk.name}: {e}")
         for sk in sketches:
@@ -221,7 +238,8 @@ class FusionBridge:
             for prof in sk.profiles:
                 try:
                     outer, holes = self._profile_rings(prof)
-                    items.append({"sketch": sk.name, "outer": outer, "holes": holes})
+                    items.append({"sketch": sk.name, "token": getattr(sk, "entityToken", ""),
+                                  "outer": outer, "holes": holes})
                 except ValueError as e:
                     warnings.append(f"{sk.name}: {e}")
             if not items:
@@ -241,7 +259,8 @@ class FusionBridge:
 
             part = {"id": name, "outer": norm(it["outer"]), "holes": [norm(h) for h in it["holes"]],
                     "quantity": 1, "rotations": list(DEFAULT_ROTATIONS),
-                    "source": {"kind": "sketch", "sketch": it["sketch"]}}
+                    "source": {"kind": "sketch", "sketch": it["sketch"],
+                               **({"token": it["token"]} if it.get("token") else {})}}
             errors = validate_input({"parts": [part], "sheets": [{"id": "s", "width": 1e9, "height": 1e9}],
                                      "config": {"tool_diameter": 0}})
             if errors:
@@ -320,8 +339,7 @@ class FusionBridge:
             body, adsk.core.Vector3D.create(*frame.u), adsk.core.Vector3D.create(*frame.v))
         thickness_mm = round(obb.height * 10.0, 3)
 
-        self.counter += 1
-        key = f"b{self.counter}"
+        key = self._new_key()
         self.sources[key] = body
 
         def norm(ring):
