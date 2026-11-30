@@ -184,6 +184,19 @@
   .pick-info:empty { display: none; }
   tr.picked td { background: var(--accent-soft); }
   td.name { cursor: pointer; }
+  /* 계산 진행 막대: 첫 결과 전에는 그림 가운데 큰 상자, 뒤에는 아래 얇은 줄 */
+  .run-progress { position: absolute; pointer-events: none; display: grid; gap: 6px; }
+  .run-progress.hidden { display: none; }
+  .run-progress.big { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 80%); padding: 14px 16px;
+                      background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+                      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08); font-size: 13px; }
+  .run-progress.slim { left: 10px; right: 160px; bottom: 10px; padding: 4px 8px; gap: 3px; font-size: 11.5px;
+                       background: var(--panel); border: 1px solid var(--line); border-radius: 6px; opacity: 0.92; }
+  .rp-label { font-weight: 600; }
+  .rp-bar { height: 8px; background: var(--line-soft); border-radius: 4px; overflow: hidden; }
+  .slim .rp-bar { height: 5px; }
+  .rp-bar i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
+  .rp-hint { color: var(--muted); font-size: 11.5px; }
   .zoom { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; opacity: 0.9; }
   .zoom button { height: 26px; min-width: 28px; padding: 0 8px; font-size: 12px; background: var(--panel); }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -372,6 +385,7 @@
     <div id="banner" class="banner idle">파트와 원판을 정하고 [시작]을 누르세요.</div>
     <div id="runs" class="runs"></div>
     <div class="canvas-wrap" id="canvas-wrap"><canvas id="cv"></canvas>
+      <div class="run-progress hidden" id="run-progress" role="status" aria-live="polite"></div>
       <div class="zoom" title="휠: 확대·축소 · 끌기: 이동 · 더블클릭: 맞춤">
         <button id="zoom-in" title="확대">＋</button><button id="zoom-out" title="축소">−</button><button id="zoom-fit" title="전체 보기">맞춤</button>
       </div>
@@ -1313,6 +1327,28 @@ function showBanner(kind, title, items) {
     (items && items.length ? "<ul>" + items.slice(0, 30).map(x => `<li>${esc(x)}</li>`).join("") +
       (items.length > 30 ? `<li>… 외 ${items.length - 30}건</li>` : "") + "</ul>" : "");
 }
+// 계산 진행 막대 — 엔진이 알려 주는 단계(형상 준비 → 첫 배치 → 더 좋은 배치 찾기)
+function renderProgress(st) {
+  const box = $("run-progress");
+  if (!(st.state === "running" || st.state === "stopping")) { box.className = "run-progress hidden"; box.innerHTML = ""; return; }
+  const p = st.progress || {stage: "", done: 0, total: 0};
+  const limit = Number((runInput && runInput.config && runInput.config.time_limit_s) || 0);
+  let label = "계산 준비 중", frac = 0;
+  if (p.stage === "prepare") { label = `형상 준비 중 · 파트 ${p.done} / ${p.total}`; frac = p.total ? p.done / p.total : 0; }
+  else if (p.stage === "place") { label = `첫 배치 중 · 파트 ${p.done} / ${p.total}`; frac = p.total ? p.done / p.total : 0; }
+  else if (p.stage === "optimize") {
+    const left = limit - (st.elapsed || 0);
+    label = left > 0.5 ? `더 좋은 배치 찾는 중 · 남은 시간 약 ${Math.ceil(left)}초` : "마무리 중";
+    frac = limit ? Math.min(1, (st.elapsed || 0) / limit) : 1;
+  }
+  if (st.state === "stopping") label = "중지하는 중…";
+  const maxRot = runInput ? Math.max(0, ...runInput.parts.map(q => (q.rotations || []).length)) : 0;
+  const hint = p.stage !== "optimize" && maxRot >= 12 ? `회전 ${maxRot}가지를 시험하고 있어 오래 걸릴 수 있습니다` : "";
+  box.className = "run-progress " + (st.result && p.stage === "optimize" ? "slim" : "big");
+  box.innerHTML = `<div class="rp-label">${esc(label)}</div>
+    <div class="rp-bar"><i style="width:${(frac * 100).toFixed(1)}%"></i></div>${hint ? `<div class="rp-hint">${esc(hint)}</div>` : ""}`;
+}
+const UNPLACED_REASON = {no_space: "공간 부족", stopped: "중지해서 배치 안 함"};
 function render(st) {
   status = st;
   const running = st.state === "running" || st.state === "stopping";
@@ -1330,6 +1366,7 @@ function render(st) {
   $("s-time").textContent = st.elapsed ? st.elapsed.toFixed(1) + "s" : "–";
   $("s-placed").textContent = res ? `${res.placements.length} / ${total}` : "–";
   $("s-sheets").textContent = res ? usedSheets(res).length : "–";
+  renderProgress(st);
 
   if (st.state === "error") showBanner("bad", "엔진 오류", st.errors);
   else if (running) showBanner("running", st.state === "stopping" ? "중지하는 중…" :
@@ -1340,7 +1377,7 @@ function render(st) {
   }
   const un = res ? res.unplaced : [];
   $("unplaced").textContent = un.length
-    ? "미배치: " + un.map(u => `${u.part_id}#${u.instance}(${u.reason === "no_space" ? "공간 부족" : u.reason})`).join(", ") : "";
+    ? "미배치: " + un.map(u => `${u.part_id}#${u.instance}(${UNPLACED_REASON[u.reason] || u.reason})`).join(", ") : "";
   const cp = st.state === "done" ? st.cutpath : null;
   $("cutpath").textContent = cp
     ? `공통선 절단: 절단 길이 ${cp.before_m.toFixed(2)} m → ${cp.after_m.toFixed(2)} m (${cp.saved_pct.toFixed(1)}% 줄어듦)` : "";
