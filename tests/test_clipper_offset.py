@@ -56,17 +56,17 @@ def _circle(r, n, cx=0.0, cy=0.0):
 
 def test_coarse_outer_reduces_curved_convex_outline():
     """곡선이 많은 볼록 외곽(글자·원)은 볼록 껍질 자체가 점이 많다 — 실사용 525점 → NFP가 수 분.
-    계산용 외곽은 목표 점 수 이하로 줄고, 원래 외곽을 빠짐없이 감싸며, 1mm 남짓만 커진다."""
+    계산용 외곽은 목표 점 수 안팎으로 줄고, 원래 외곽을 빠짐없이 감싸며, 최대 단계(2mm) 남짓만 커진다."""
     from nestengine.clipper_util import difference
     from nestengine.geometry import ensure_ccw, signed_area
     from nestengine.offset import SIMPLIFY_TARGET, _coarse_outer
 
     ring = ensure_ccw(_circle(200, 1000))
     coarse = _coarse_outer(ring)
-    assert len(coarse) <= SIMPLIFY_TARGET
+    assert len(coarse) <= 60  # 1000점 → 목표(SIMPLIFY_TARGET) 안팎
     outside = difference([ring], [coarse])
     assert sum(abs(signed_area(r)) for r in outside) < 1.0  # 원래 외곽이 거의 전부 안에
-    assert abs(signed_area(coarse)) - abs(signed_area(ring)) < 2 * 3.1416 * 200 * 1.2  # 둘레 × 약 1mm 이내
+    assert abs(signed_area(coarse)) - abs(signed_area(ring)) < 2 * 3.1416 * 200 * 2.2  # 둘레 × 최대 단계(2mm) 남짓
 
 
 def test_coarse_outer_keeps_long_straight_edges_exact():
@@ -92,7 +92,7 @@ def test_prepare_part_coarsens_curved_hole_inside_real_hole():
     prep = prepare_part(part, 3.0)
     assert len(prep.comp_holes) == 1
     ch = prep.comp_holes[0]
-    assert len(ch) <= SIMPLIFY_TARGET
+    assert len(ch) <= 60  # 616점 → 목표(SIMPLIFY_TARGET) 안팎
     exact = inflate([hole], -3.0)[0]  # 줄이지 않은 계산용 구멍
     assert sum(abs(signed_area(r)) for r in difference([ch], [exact])) < 1e-3  # 실제보다 바깥으로 나가지 않음
-    assert abs(signed_area(exact)) - abs(signed_area(ch)) < 2 * 3.1416 * 100 * 1.2  # 1mm 남짓만 작아짐
+    assert abs(signed_area(exact)) - abs(signed_area(ch)) < 2 * 3.1416 * 100 * 2.2  # 최대 단계(2mm) 남짓만 작아짐

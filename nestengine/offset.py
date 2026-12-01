@@ -32,8 +32,8 @@ class PreparedPart:
 # 계산용 외곽만 바깥쪽으로 단순화한다: RDP로 줄인 뒤 같은 폭만큼 팽창 → 원래 외곽을 반드시 감싼다
 # (겹침 없음, 파트 사이가 최대 2×폭 더 벌어질 뿐). 실제 출력 형상은 원본 그대로.
 SIMPLIFY_MIN_VERTICES = 48
-SIMPLIFY_STEPS = (0.5, 1.0)    # mm — 이 순서로 시도
-SIMPLIFY_TARGET = 120          # 이 꼭짓점 수 이하가 되면 멈춤
+SIMPLIFY_STEPS = (0.5, 1.0, 1.5, 2.0)  # mm — 이 순서로 시도 (최대 2mm 여유)
+SIMPLIFY_TARGET = 40           # 이 꼭짓점 수 이하가 되면 멈춤 (120 → 40: 무제-1444 첫 배치 15→7.5초, GA 3→7바퀴)
 
 
 def convex_hull(ring: Ring) -> Ring:
@@ -93,7 +93,7 @@ def _coarse_hull(hull: Ring, max_height: float, target: int) -> Ring:
     return h
 
 
-def _coarse_outer(ring: Ring) -> Ring:
+def _coarse_outer(ring: Ring, steps=None, target=None) -> Ring:
     """꼭짓점을 줄인, 원래 외곽을 감싸는 계산용 외곽.
 
     줄인 뒤 eps만큼 팽창하면 원래 외곽을 감싸지만 곧은 바깥 변까지 eps 밀려나 딱 맞는 배치를 놓친다
@@ -104,7 +104,9 @@ def _coarse_outer(ring: Ring) -> Ring:
         return ring
     hull = ensure_ccw(convex_hull(ring))
     best = ring
-    for eps in SIMPLIFY_STEPS:
+    steps = steps or SIMPLIFY_STEPS
+    target = target or SIMPLIFY_TARGET
+    for eps in steps:
         s = simplify(ring, eps)
         if len(s) < 3:
             break
@@ -112,17 +114,17 @@ def _coarse_outer(ring: Ring) -> Ring:
         if not grown:
             break
         # 곡선이 많은 외곽은 볼록 껍질도 점이 수백 개 — 껍질도 eps 안에서 바깥으로 줄여서 자른다
-        coarse_hull = ensure_ccw(_coarse_hull(hull, eps, SIMPLIFY_TARGET // 2))
+        coarse_hull = ensure_ccw(_coarse_hull(hull, eps, target // 2))
         clipped = intersection([ensure_ccw(max(grown, key=lambda r: abs(signed_area(r))))], [coarse_hull])
         if not clipped:
             break
         best = ensure_ccw(max(clipped, key=lambda r: abs(signed_area(r))))
-        if len(best) <= SIMPLIFY_TARGET:
+        if len(best) <= target:
             break
     return best if len(best) < len(ring) else ring
 
 
-def _coarse_hole(ring: Ring) -> Ring:
+def _coarse_hole(ring: Ring, steps=None, target=None) -> Ring:
     """꼭짓점을 줄인, 원래 구멍 안쪽에만 있는 계산용 구멍 (구멍 안에 넣은 파트가 실제 구멍을 벗어나지 않게).
 
     줄인 다각형은 원래와 eps 안에서 어긋나므로 eps만큼 수축하면 원래 구멍 안에 든다. 원래와 교집합을 한 번 더 해
@@ -131,7 +133,9 @@ def _coarse_hole(ring: Ring) -> Ring:
     if len(ring) <= SIMPLIFY_MIN_VERTICES:
         return ring
     best = ring
-    for eps in SIMPLIFY_STEPS:
+    steps = steps or SIMPLIFY_STEPS
+    target = target or SIMPLIFY_TARGET
+    for eps in steps:
         s = simplify(ring, eps)
         if len(s) < 3:
             break
@@ -142,7 +146,7 @@ def _coarse_hole(ring: Ring) -> Ring:
         if not inner:
             break
         best = ensure_ccw(max(inner, key=lambda r: abs(signed_area(r))))
-        if len(best) <= SIMPLIFY_TARGET:
+        if len(best) <= target:
             break
     return best if len(best) < len(ring) else ring
 
