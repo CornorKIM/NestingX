@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import multiprocessing as mp
+import dataclasses
 import os
 import pickle
 import tempfile
@@ -17,7 +18,7 @@ from .geometry import rotate_deg
 from .io_json import NestInputError, parse_input, result_to_dict
 from .model import NestResult
 from .nfp import NfpCache, ifp_rect
-from .offset import prepare_part
+from .offset import _coarse_hole, _coarse_outer, prepare_part
 from .pattern import pattern_layout
 from .placement import PlacementOutcome, _rotated_comp, auto_rotations_of, place_all
 
@@ -192,6 +193,25 @@ def _precompute_nfps(preps, cache: NfpCache, pool=None, should_stop=None, on_pro
     return done
 
 
+QUICK_STEPS = (2.0, 4.0, 8.0)  # mm — 빠른 첫 결과용 거친 모양
+QUICK_TARGET = 12
+
+
+def _quick_preps(instances):
+    """빠른 첫 결과용: 계산용 외곽을 더 거칠게(바깥으로만), 구멍은 안쪽으로만 — 결과는 그대로 유효(겹침 없음)."""
+    out, made = [], {}
+    for pr in instances:
+        key = id(pr)
+        if key not in made:
+            made[key] = dataclasses.replace(
+                pr,
+                comp_outer=_coarse_outer(list(pr.comp_outer), QUICK_STEPS, QUICK_TARGET, QUICK_TARGET),
+                comp_holes=tuple(_coarse_hole(list(h), QUICK_STEPS, QUICK_TARGET, QUICK_TARGET) for h in pr.comp_holes),
+                shape="q:" + (pr.shape or pr.part.id))
+        out.append(made[key])
+    return out
+
+
 SHAPE_TOL = 0.005  # mm — 이보다 덜 다르면 같은 모양 (체커 간격 허용오차 0.01mm보다 작게)
 
 
@@ -330,6 +350,14 @@ def nest(
     # (중지 요청은 기준선 계산 중에도 인스턴스 단위로 반영된다: FR-3.6)
     # 배열 시간은 보지 않는다 — 시간이 모자라 파트가 미배치로 남지 않게 첫 배치는 끝까지 마친다.
     try:
+        # 빠른 첫 결과: 거친 모양으로 1~2초 안에 배치해 먼저 보여 준다 (정밀 배치는 그 뒤에 다듬음)
+        # 파트마다 한 방향만 먼저 시험 (안 들어갈 때만 나머지 방향) — 네 방향을 모두 겨루면 4배 느리다
+        quick = place_all(_quick_preps(instances), list(range(len(instances))),
+                          [auto_rotations_of(pr.part)[0] for pr in instances], sheets, config, NfpCache(),
+                          should_stop=user_stop)
+        best["gen"], best["outcome"] = 0, quick
+        if progress_cb:
+            progress_cb(_to_dict(0, quick))
         if pool is not None:
             _precompute_nfps(list(prep_by_id.values()), cache, pool, user_stop,
                              lambda d, t: stage("precompute", d, t))
@@ -338,7 +366,7 @@ def nest(
             should_stop=user_stop, on_placed=lambda d, t: stage("place", d, t),
         )
         stage("place", len(instances), len(instances))
-        floor["outcome"] = baseline
+        floor["outcome"] = baseline if baseline.fitness <= quick.fitness else quick  # 중지로 정밀 배치가 덜 끝났으면 빠른 결과
         # 같은 파트만 있으면 열 무늬 배치(한 열을 ㄱ·ㄴ으로 쌓고 반복)도 만들어 비교
         try:
             pattern = None if hard_stop() else pattern_layout(instances, sheets, config, cache)

@@ -1347,10 +1347,12 @@ function renderProgress(st) {
     label = left > 0.5 ? `더 좋은 배치 찾는 중 · 남은 시간 약 ${Math.ceil(left)}초` : "마무리 중";
     frac = limit ? Math.min(1, (st.elapsed || 0) / limit) : 1;
   }
+  if (st.result && (p.stage === "precompute" || p.stage === "place"))
+    label = `빠른 결과 표시 중 · 더 촘촘하게 다시 배치하는 중 (${p.stage === "place" ? `파트 ${p.done} / ${p.total}` : "준비"})`;
   if (st.state === "stopping") label = "중지하는 중…";
   const maxRot = runInput ? Math.max(0, ...runInput.parts.map(q => Array.isArray(q.rotations) ? q.rotations.length : 0)) : 0;
   const hint = p.stage !== "optimize" && maxRot >= 12 ? `회전 ${maxRot}가지를 시험하고 있어 오래 걸릴 수 있습니다` : "";
-  box.className = "run-progress " + (st.result && p.stage === "optimize" ? "slim" : "big");
+  box.className = "run-progress " + (st.result ? "slim" : "big");  // 결과가 보이면 그림을 가리지 않게 아래로
   box.innerHTML = `<div class="rp-label">${esc(label)}</div>
     <div class="rp-bar"><i style="width:${(frac * 100).toFixed(1)}%"></i></div>${hint ? `<div class="rp-hint">${esc(hint)}</div>` : ""}`;
 }

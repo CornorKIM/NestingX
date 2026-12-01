@@ -38,14 +38,25 @@ def _segments_intersect(a: Point, b: Point, c: Point, d: Point) -> bool:
 
 
 def _self_intersects(ring: Ring) -> bool:
+    """인접하지 않은 두 변이 교차하는가. 변을 x 시작점으로 정렬해 x 범위가 겹치는 쌍만 비교한다
+    (모든 쌍 비교는 곡선 많은 외곽 1277점에서 2.7초 — 판정은 같다)."""
     n = len(ring)
+    segs = []
     for i in range(n):
         a, b = ring[i], ring[(i + 1) % n]
-        for j in range(i + 1, n):
-            if j == i or (j + 1) % n == i or (i + 1) % n == j:
+        segs.append((min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1]), i))
+    segs.sort()
+    for k, (x0, x1, y0, y1, i) in enumerate(segs):
+        a, b = ring[i], ring[(i + 1) % n]
+        for m in range(k + 1, n):
+            u0, u1, v0, v1, j = segs[m]
+            if u0 > x1:
+                break  # 이후 변은 모두 오른쪽 — 겹칠 수 없음
+            if v0 > y1 or v1 < y0:
+                continue
+            if (j + 1) % n == i or (i + 1) % n == j:
                 continue  # 인접 변 제외
-            c, d = ring[j], ring[(j + 1) % n]
-            if _segments_intersect(a, b, c, d):
+            if _segments_intersect(a, b, ring[j], ring[(j + 1) % n]):
                 return True
     return False
 

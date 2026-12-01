@@ -6,7 +6,7 @@
   "description": {
     "": "True-shape nesting for flat parts (NestKit, development build)"
   },
-  "version": "0.1.31",
+  "version": "0.1.32",
   "runOnStartup": false,
   "supportedOS": "windows",
   "editEnabled": true

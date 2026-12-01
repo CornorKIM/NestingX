@@ -93,14 +93,14 @@ def _coarse_hull(hull: Ring, max_height: float, target: int) -> Ring:
     return h
 
 
-def _coarse_outer(ring: Ring, steps=None, target=None) -> Ring:
+def _coarse_outer(ring: Ring, steps=None, target=None, min_vertices=None) -> Ring:
     """꼭짓점을 줄인, 원래 외곽을 감싸는 계산용 외곽.
 
     줄인 뒤 eps만큼 팽창하면 원래 외곽을 감싸지만 곧은 바깥 변까지 eps 밀려나 딱 맞는 배치를 놓친다
     (593mm 파트 4개가 2440mm에 못 들어감). 원래 외곽의 볼록 껍질로 다시 잘라 껍질 위의 곧은 변은
     정확히 되돌린다 — 외곽 ⊆ 팽창 ∩ 껍질 이므로 여전히 감싼다.
     """
-    if len(ring) <= SIMPLIFY_MIN_VERTICES:
+    if len(ring) <= (min_vertices or SIMPLIFY_MIN_VERTICES):
         return ring
     hull = ensure_ccw(convex_hull(ring))
     best = ring
@@ -124,13 +124,13 @@ def _coarse_outer(ring: Ring, steps=None, target=None) -> Ring:
     return best if len(best) < len(ring) else ring
 
 
-def _coarse_hole(ring: Ring, steps=None, target=None) -> Ring:
+def _coarse_hole(ring: Ring, steps=None, target=None, min_vertices=None) -> Ring:
     """꼭짓점을 줄인, 원래 구멍 안쪽에만 있는 계산용 구멍 (구멍 안에 넣은 파트가 실제 구멍을 벗어나지 않게).
 
     줄인 다각형은 원래와 eps 안에서 어긋나므로 eps만큼 수축하면 원래 구멍 안에 든다. 원래와 교집합을 한 번 더 해
     수치 오차로 삐져나온 부분도 없앤다. 곡선 구멍(283점)은 '구멍 안 배치' 계산이 수 분 걸렸다.
     """
-    if len(ring) <= SIMPLIFY_MIN_VERTICES:
+    if len(ring) <= (min_vertices or SIMPLIFY_MIN_VERTICES):
         return ring
     best = ring
     steps = steps or SIMPLIFY_STEPS

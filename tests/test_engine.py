@@ -193,3 +193,29 @@ def test_parallel_run_precomputes_and_optimizes(monkeypatch):
     assert "precompute" in stages
     assert result["generation"] >= 1  # 미리 계산한 NFP를 나눠 써서 GA가 실제로 돈다
     assert check_result(data, result) == []
+
+
+def test_quick_first_result_comes_before_precise_layout():
+    """거친 모양으로 먼저 배치한 결과가 정밀한 첫 배치보다 먼저 온다 — 화면에 1~2초 안에 결과가 보이게."""
+    data = _copy()
+    data["config"]["time_limit_s"] = 2
+    events = []
+    nest(data, progress_cb=lambda r: events.append(("result", r)), stage_cb=lambda s: events.append(("stage", s)))
+    first_result = next(i for i, (k, _) in enumerate(events) if k == "result")
+    first_place = next(i for i, (k, s) in enumerate(events) if k == "stage" and s["stage"] == "place")
+    assert first_result < first_place
+    quick = events[first_result][1]
+    assert quick["unplaced"] == [] and check_result(data, quick) == []
+
+
+def test_stop_during_precise_layout_keeps_quick_result():
+    data = _copy()
+    stopped = {"v": False}
+
+    def stage(ev):
+        if ev["stage"] == "place":
+            stopped["v"] = True  # 정밀 배치가 시작되자마자 중지
+
+    result = nest(data, should_stop=lambda: stopped["v"], stage_cb=stage)
+    assert result["unplaced"] == []  # 거친 결과로 모두 배치된 채 끝남
+    assert check_result(data, result) == []

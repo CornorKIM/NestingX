@@ -125,3 +125,33 @@ def test_result_roundtrip():
         "sheet_index": 0, "x": 120.5, "y": 44.2, "rotation": 90.0,
     }
     assert d["unplaced"][0] == {"part_id": "p9", "instance": 2, "reason": "no_space"}
+
+
+def test_self_intersection_check_is_fast_and_same_as_brute_force():
+    """곡선 많은 DXF(외곽 1277점 등)에서 입력 검사만 2.7초 — 모든 변 쌍 비교를 겹치는 쌍만 비교로. 판정은 그대로."""
+    import math
+    import random
+    import time
+
+    from nestengine.io_json import _segments_intersect, _self_intersects
+
+    def brute(ring):
+        n = len(ring)
+        for i in range(n):
+            for j in range(i + 1, n):
+                if (j + 1) % n == i or (i + 1) % n == j:
+                    continue
+                if _segments_intersect(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n]):
+                    return True
+        return False
+
+    rng = random.Random(3)
+    for _ in range(300):
+        n = rng.randint(4, 14)
+        ring = [(rng.uniform(0, 100), rng.uniform(0, 100)) for _ in range(n)]
+        assert _self_intersects(ring) == brute(ring)
+    wavy = [((100 + 2 * math.sin(40 * t)) * math.cos(t), (100 + 2 * math.sin(40 * t)) * math.sin(t))
+            for t in (2 * math.pi * k / 3000 for k in range(3000))]  # 곡선 많은 실제 파트 같은 3000점 외곽
+    t0 = time.monotonic()
+    assert _self_intersects(wavy) is False
+    assert time.monotonic() - t0 < 0.3
