@@ -65,12 +65,14 @@ _LABELS = {"fusion_start": "Fusion 라이선스 시작일", "fusion_end": "Fusio
 
 
 class AdminDB:
-    def __init__(self, path) -> None:
+    def __init__(self, path, check_same_thread: bool = True) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.con = sqlite3.connect(self.path)
+        # 관리 사이트는 여러 스레드가 잠금 아래에서 한 연결을 나눠 쓴다 (check_same_thread=False)
+        self.con = sqlite3.connect(self.path, check_same_thread=check_same_thread)
         self.con.row_factory = sqlite3.Row
         self.con.execute("PRAGMA foreign_keys = ON")
+        self.con.execute("PRAGMA busy_timeout = 5000")
         self.con.executescript(_SCHEMA)
         self._migrate()
         self.con.commit()
@@ -238,6 +240,10 @@ class AdminDB:
         self.con.execute("UPDATE licenses SET activated = ? WHERE id = ? AND (activated IS NULL OR activated > ?)",
                          (day, license_row_id, day))
         self.con.commit()
+
+    def get_license(self, license_row_id: int) -> dict | None:
+        row = self.con.execute("SELECT * FROM licenses WHERE id = ?", (license_row_id,)).fetchone()
+        return dict(row) if row else None
 
     def list_licenses(self, company_id: int) -> list[dict]:
         rows = self.con.execute("""
