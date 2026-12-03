@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from datetime import date
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
@@ -373,6 +373,16 @@ def make_server(data_dir: Path, secret: bytes | None, port: int = 8800, share_di
     return srv
 
 
+def seconds_until(hhmm: str, now: datetime | None = None) -> float:
+    """다음 hh:mm 까지 초 (지금과 같으면 내일)."""
+    now = now or datetime.now()
+    h, m = (int(x) for x in hhmm.split(":"))
+    target = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    if target <= now:
+        target += timedelta(days=1)
+    return (target - now).total_seconds()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m nestadmin.web", description="NestKit 라이선스 관리 사이트")
     ap.add_argument("--data", type=Path, default=None, help="데이터 폴더 (licenses.db·서명 키가 있는 곳)")
@@ -382,6 +392,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--set-password", metavar="아이디")
     ap.add_argument("--unlock", metavar="아이디")
     ap.add_argument("--check", action="store_true", help="실행 준비만 확인하고 끝낸다")
+    ap.add_argument("--restart-at", metavar="HH:MM", help="이 시각에 스스로 끝낸다 (서비스 스크립트가 업데이트 후 다시 켬)")
     a = ap.parse_args(argv)
     data = a.data or service.default_data_dir()
     try:
@@ -423,6 +434,10 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     srv = make_server(data, secret, a.port, share_dir=a.share_dir, version_file=a.version_file)
     print(f"NestKit 라이선스 관리 사이트: http://127.0.0.1:{srv.server_address[1]}  (끄려면 Ctrl+C)")
+    if a.restart_at:
+        timer = threading.Timer(seconds_until(a.restart_at), srv.shutdown)
+        timer.daemon = True
+        timer.start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

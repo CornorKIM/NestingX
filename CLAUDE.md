@@ -8,6 +8,7 @@ Autodesk Fusion용 판재 네스팅 추가 기능. 소개·설치·기능은 [RE
 - **작업 시작 전 `git pull`, 끝나면 커밋 후 `git push`.** 다른 컴퓨터의 Claude는 대화를 모르고 Git에 있는 것만 본다 — 중요한 결정·남은 일은 커밋 메시지나 `docs/HANDOFF.md`에 남긴다.
 - 처음 받은 컴퓨터 준비: `py -3.11 -m venv .venv` → `.venv\Scripts\python -m pip install -e ".[dev,import,admin]"`
 - 회사 서버 준비 순서(설치·USB 파일 위치·관리 프로그램): [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md)
+- 라이선스 발급은 회사 서버의 **관리 사이트**(`nestadmin/web.py`, Tailscale Funnel 주소)에서. 사이트 전용 폴더 `C:\NestKit-site`는 손대지 않는다 (매일 04:00 자동 `git pull`).
 
 ## 절대 올리지 않는 것 (`.gitignore`)
 

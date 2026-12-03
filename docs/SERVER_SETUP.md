@@ -81,9 +81,62 @@ cd C:\NestKit
 
 - Claude 데스크톱 앱을 설치하고 `C:\NestKit` 폴더를 열면, Claude가 `CLAUDE.md`를 읽고 이어서 작업합니다.
 
-## 9. 옮긴 뒤 지킬 것
+## 9. 라이선스 관리 사이트 (밖에서 브라우저로 발급)
 
-- **발급은 서버에서만** 합니다. 원래 PC에서는 더 이상 발급하지 않습니다 (두 곳에서 하면 발급 기록이 갈라집니다).
+서버에서 사이트를 24시간 돌리고, 어디서든 `https://<서버이름>.<tailnet>.ts.net` 주소로 로그인해서 발급합니다.
+접속하는 PC·폰에는 아무것도 설치하지 않습니다.
+
+**9-1. 사이트 전용 폴더** (개발용 `C:\NestKit`과 따로 — 자동 업데이트가 개발 중인 작업을 건드리지 않게)
+
+```
+git clone https://github.com/CornorKIM/NestingX.git C:\NestKit-site
+cd C:\NestKit-site
+py -3.11 -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev,import,admin]"
+```
+
+**9-2. 관리자 계정 만들기** (아이디는 admin·root 같은 흔한 이름 불가, 비밀번호 12자 이상)
+
+```
+.venv\Scripts\python -m nestadmin.web --data "%USERPROFILE%\Documents\NestKit 라이선스 관리" --set-password 원하는아이디
+```
+
+- 문서 폴더가 다른 곳이면 `--data` 경로를 그 위치로 바꿉니다 (4번에서 서명 키·licenses.db를 넣은 폴더).
+- 시험 실행: `.venv\Scripts\python -m nestadmin.web --data "…"` → 서버 브라우저에서 `http://127.0.0.1:8800` 로그인 확인 → Ctrl+C
+
+**9-3. 서버가 켜질 때 자동 실행** (cmd를 **관리자 권한으로 실행**)
+
+```
+cd C:\NestKit-site
+.venv\Scripts\python tools\install_admin_web_task.py --data "%USERPROFILE%\Documents\NestKit 라이선스 관리"
+schtasks /Run /TN "NestKit 관리 사이트"
+```
+
+- 등록할 때 이 윈도우 계정의 비밀번호를 묻습니다 (로그온하지 않아도 실행되게).
+- 매일 새벽 4시에 GitHub에서 새 코드를 받아 테스트를 통과하면 새 코드로 다시 켭니다. 실패하면 이전 코드로 계속 돌고, 사이트 위쪽에 빨간 경고가 뜹니다. 기록: 데이터 폴더의 `web_update.log`.
+
+**9-4. 밖에서 들어오는 주소 (Tailscale Funnel)**
+
+```
+winget install --id Tailscale.Tailscale -e
+```
+
+1. 작업 표시줄의 Tailscale 아이콘 → 로그인 (무료 계정)
+2. cmd에서: `tailscale funnel --bg 8800`
+3. 처음이면 Funnel을 켜는 링크가 나옵니다 → 열어서 허용
+4. `tailscale funnel status` 에 나오는 `https://….ts.net` 주소가 사이트 주소입니다.
+5. **휴대폰 데이터(와이파이 끔)** 로 그 주소를 열어 로그인되는지 확인합니다.
+
+**9-5. 문제가 생기면**
+
+- 비밀번호를 5번 틀려 잠겼을 때 (15분 뒤 자동으로 풀림, 바로 풀려면 서버 cmd에서):
+  `C:\NestKit-site\.venv\Scripts\python -m nestadmin.web --data "…" --unlock 아이디`
+- 사이트가 켜져 있는 동안 예전 관리 프로그램(exe)은 "관리 사이트가 실행 중입니다"를 띄우고 닫힙니다 — 발급은 사이트에서.
+- 매일 발급 기록 백업: 데이터 폴더 `백업\` (30일치). 접속 기록: `web_access.log`.
+
+## 10. 옮긴 뒤 지킬 것
+
+- **발급은 서버에서만** 합니다 (9번 사이트로 밖에서도). 원래 PC에서는 더 이상 발급하지 않습니다 (두 곳에서 하면 발급 기록이 갈라집니다).
 - 작업 전 `git pull`, 작업 후 커밋하고 `git push`.
 - USB에는 서명 키가 들어 있습니다. 옮긴 뒤에는 백업용으로 안전한 곳에 보관합니다.
 - 경로에 OneDrive가 있어도 클라우드에 올라가지 않습니다. 서명 키·발급 기록은 가끔 USB에 따로 백업합니다.

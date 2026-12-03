@@ -208,7 +208,7 @@ async function start() {
   const v = me.version || {};
   $("version").textContent = v.commit ? `버전 ${v.commit} (${v.date})` : "";
   const u = me.update;
-  if (u && u.ok === false) { $("update-warning").hidden = false; $("update-warning").textContent = `자동 업데이트 실패 (${u.at || ""}) — 이전 버전으로 실행 중입니다. 서버를 확인하세요.`; }
+  if (u && u.ok === false) { $("update-warning").hidden = false; $("update-warning").textContent = `자동 업데이트 문제 (${u.at || ""}): ${u.reason || "이전 버전으로 실행 중"} — 서버의 web_update.log 를 확인하세요.`; }
   else if (u && u.at) { $("version").textContent += ` · 업데이트 ${u.at}`; }
   $("start").value = today();
   $("expires").value = addDays(today(), 365);
