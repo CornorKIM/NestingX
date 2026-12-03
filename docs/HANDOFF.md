@@ -286,6 +286,8 @@ Fusion 프로세스 (내장 Python 3.14)
 - 구현: `nestadmin/web.py`(표준 라이브러리 서버, 127.0.0.1:8800) + `web.html`, `webauth.py`(PBKDF2·5회 실패 15분 잠금·세션 2시간), `webdata.py`(licenses.db 없으면 시작 거부, `web.lock` 독점 — 사이트 실행 중엔 tkinter 프로그램이 닫힘, 매일 백업 30개, 접속 기록). 발급 로직은 `service.py` 그대로.
 - 서버 운영: 사이트 전용 폴더 `C:\NestKit-site`, 작업 스케줄러 1개(`tools/install_admin_web_task.py`, 서버 켜질 때·그 사용자 계정) → `tools/admin_web_service.cmd`(한 줄) → `tools/admin_web_service.py`가 pull→테스트→실행을 되풀이 (실패 시 30초~10분 쉼), 사이트는 매일 04:00 스스로 끝나 업데이트. 테스트 실패 시 이전 커밋으로 되돌리고 화면에 경고.
 - 설계: `docs/superpowers/specs/2026-12-03-admin-web-design.md`, 서버 순서: `docs/SERVER_SETUP.md` §9.
+- **[2026-12-03] 회사 서버에 설치 완료·확인**: 데이터 `문서\NestKit\NestKit 라이선스 관리`, 관리자 아이디 `ycgroup`, 자동 실행 첫 업데이트·테스트 통과, Funnel 주소(서버 기기 이름 `yc`)로 밖(휴대폰 데이터)에서 로그인·업체 저장까지 됨 → Funnel 뒤 Origin 검사 문제 없음. 발급은 이제 서버 사이트에서만.
+- 개발은 이 PC의 Claude Code 세션에서만 한다 (사용자 결정) — 서버는 실행 전용. 사이트 수정은 push만 하면 04:00에 반영, 급하면 서버 관리자 cmd에서 `schtasks /End` → `/Run`.
 - 다음: 7.2-d의 monday 체험판 자동 발급은 이 사이트에 붙인다 (monday → Funnel 주소로 호출).
 
 ### 7.3 [P3] 제품화
