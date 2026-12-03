@@ -2,7 +2,10 @@
 
 Autodesk Fusion용 판재 네스팅 추가 기능. 소개·설치·기능은 [README.md](README.md), 구조·설계 결정·다음 작업은 [docs/HANDOFF.md](docs/HANDOFF.md).
 
-## 여러 컴퓨터에서 작업 (이 PC · 회사 서버 · 외부 PC)
+## 여러 컴퓨터에서 작업 (개발 PC 여러 대 — 회사 서버는 실행 전용)
+
+- **회사 서버에서는 개발하지 않는다** (2026-12-03 이전 완료). 서버는 관리 사이트만 돌린다. 개발은 Claude Code가 있는 PC에서 하고 push만 하면 서버가 04:00에 받아 간다.
+- 개발 PC에는 서명 키·발급 기록이 필요 없다 (발급은 서버 사이트). 홍보 페이지 파일(`문서\NestKit\NestKit 홍보 페이지`)은 저장소 밖이라 그 PC에 USB로 옮겨야 한다.
 
 - 저장소: https://github.com/CornorKIM/NestingX (Private, `main` 한 갈래)
 - **작업 시작 전 `git pull`, 끝나면 커밋 후 `git push`.** 다른 컴퓨터의 Claude는 대화를 모르고 Git에 있는 것만 본다 — 중요한 결정·남은 일은 커밋 메시지나 `docs/HANDOFF.md`에 남긴다.
