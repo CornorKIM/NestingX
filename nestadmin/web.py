@@ -156,7 +156,8 @@ def make_handler(app: App):
             self.wfile.write(raw)
 
         def _file(self, raw: bytes, ctype: str, name: str) -> None:
-            disp = f"attachment; filename=\"download\"; filename*=UTF-8''{quote(name)}"
+            fallback = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("_") or "download"
+            disp = f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}"
             self._headers(200, ctype, len(raw), {"Content-Disposition": disp})
             self.wfile.write(raw)
 

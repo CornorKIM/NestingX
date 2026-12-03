@@ -22,6 +22,18 @@
         "C:\\Users\\ghkim\\AppData\\Local\\Temp\\nestkit-sandbox"
       ],
       "port": 8790
+    },
+    {
+      "name": "admin-web",
+      "runtimeExecutable": ".venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "C:\\Users\\ghkim\\AppData\\Local\\Temp\\claude\\fa09769d9798f236\\304df691-f8c7-4045-92fd-35e3e56f400f\\scratchpad\\admin_web_dev.py",
+        ".",
+        "C:\\Users\\ghkim\\AppData\\Local\\Temp\\nestkit-admin-web\\data",
+        "C:\\Users\\ghkim\\AppData\\Local\\Temp\\nestkit-admin-web\\upload"
+      ],
+      "port": 8800,
+      "url": "http://localhost:8800"
     }
   ]
 }
