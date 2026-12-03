@@ -16,7 +16,7 @@ from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import service, share
+from . import service, share, webdata
 from .store import AdminDB
 
 FONT = ("맑은 고딕", 10)
@@ -606,6 +606,11 @@ def main() -> None:
     try:
         data = os.environ.get("NESTKIT_ADMIN_DATA")  # 시험용: 데이터 폴더 바꾸기
         shared = os.environ.get("NESTKIT_ADMIN_SHARE")  # 시험용: 공유 폴더 바꾸기
+        if webdata.is_locked(Path(data) if data else service.default_data_dir()):
+            root.withdraw()
+            messagebox.showwarning("NestKit 라이선스 관리", "관리 사이트가 실행 중입니다 — 사이트에서 발급하세요.")
+            root.destroy()
+            return
         App(root, data_dir=Path(data) if data else None, share_dir=Path(shared) if shared else None)
     except Exception as e:  # noqa: BLE001
         messagebox.showerror("NestKit 라이선스 관리", f"시작하지 못했습니다: {e}")
