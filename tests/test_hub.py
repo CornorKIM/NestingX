@@ -25,7 +25,7 @@ def test_hub_plan_covers_files_and_tasks():
     names = [n for n, *_ in links] + [n for n, _ in scripts]
     assert [n[:2] for n in sorted(names)] == [f"{i:02d}" for i in range(1, 17)]
     targets = {n[:2]: (t, a) for n, t, a, _ in links}
-    assert targets["01"][1].strip('"').endswith("demo\index.html")
+    assert targets["01"][1].strip('"').endswith("demo\\index.html")
     assert targets["05"][0].endswith("NestKit_License_Manager.exe")
     bodies = dict(scripts)
     assert any("build_addin.py --install" in b for b in bodies.values())
