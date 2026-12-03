@@ -56,3 +56,22 @@ def test_backoff_grows_and_resets():
     assert svc.next_wait(previous=30, ran_seconds=5) == 60
     assert svc.next_wait(previous=480, ran_seconds=5) == 600
     assert svc.next_wait(previous=600, ran_seconds=3600) == 0  # 오래 잘 돌았으면 바로 다시
+
+
+class HangingPull(FakeRun):
+    def __call__(self, cmd, **kw):
+        self.calls.append((cmd, kw))
+        if "pull" in cmd:
+            raise svc.subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        return SimpleNamespace(returncode=0, stdout="abc123\n")
+
+
+def test_pull_never_waits_for_login_forever(tmp_path):
+    """화면 없이 도는 작업에서 GitHub 로그인 창을 기다리며 멈추지 않는다 — 지금 코드로 그냥 켠다."""
+    run = HangingPull()
+    ok, reason = svc.update_once(tmp_path, run=run)
+    pull_kw = next(kw for cmd, kw in run.calls if "pull" in cmd)
+    assert pull_kw.get("timeout") and pull_kw["env"].get("GIT_TERMINAL_PROMPT") == "0"
+    assert pull_kw["env"].get("GCM_INTERACTIVE") == "never"
+    assert not ok and "GitHub" in reason
+    assert not [cmd for cmd, _ in run.calls if "pytest" in cmd]

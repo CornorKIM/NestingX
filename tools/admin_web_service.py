@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
@@ -27,25 +28,41 @@ def _log(log: Path | None, text: str) -> None:
             f.write(f"==== {datetime.now():%Y-%m-%d %H:%M:%S} {text}\n")
 
 
+def _quiet_env() -> dict:
+    """화면 없이 도는 작업 — git이 로그인 창·입력을 기다리며 멈추지 않게 한다."""
+    env = dict(os.environ)
+    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    return env
+
+
+def _rc(run, cmd, timeout, **kw) -> int:
+    """끝난 코드. 시간 안에 안 끝나면 실패(124)로 본다."""
+    try:
+        return run(cmd, timeout=timeout, **kw).returncode
+    except subprocess.TimeoutExpired:
+        return 124
+
+
 def update_once(site: Path, run=subprocess.run, log: Path | None = None) -> tuple[bool, str]:
     """(성공, 화면에 보일 이유)."""
-    kw = {"cwd": str(site), "capture_output": True, "text": True}
+    kw = {"cwd": str(site), "capture_output": True, "text": True, "env": _quiet_env()}
+    _log(log, "업데이트 확인 시작")
     r = run(["git", "rev-parse", "HEAD"], **kw)
     old = (r.stdout or "").strip()
     if r.returncode != 0 or not old:
         _log(log, "지금 커밋을 알 수 없어 업데이트를 건너뜀")
         return False, "지금 버전을 확인하지 못해 업데이트를 건너뛰었습니다 — 지금 코드로 실행 중"
-    if run(["git", "pull", "--ff-only"], **kw).returncode != 0:
-        _log(log, "git pull 실패")
+    if _rc(run, ["git", "pull", "--ff-only"], 120, **kw) != 0:
+        _log(log, "git pull 실패 (GitHub 로그인·인터넷 확인)")
         return False, "GitHub에서 새 코드를 받지 못했습니다 — 지금 코드로 실행 중"
-    run(PIP, **kw)
-    if run([PY, "-m", "pytest", *TESTS, "-q", "-p", "no:cacheprovider"], **kw).returncode == 0:
+    _rc(run, PIP, 900, **kw)
+    if _rc(run, [PY, "-m", "pytest", *TESTS, "-q", "-p", "no:cacheprovider"], 900, **kw) == 0:
         _log(log, "업데이트·테스트 통과")
         return True, "최신 코드로 실행 중"
     _log(log, f"테스트 실패 → {old} 로 되돌림")
     if run(["git", "reset", "--hard", old], **kw).returncode != 0:
         return False, "새 코드가 테스트를 통과하지 못했는데 이전 버전으로 되돌리지 못했습니다 — 서버 확인 필요"
-    run(PIP, **kw)
+    _rc(run, PIP, 900, **kw)
     return False, "새 코드가 테스트를 통과하지 못해 이전 버전으로 실행 중입니다"
 
 
