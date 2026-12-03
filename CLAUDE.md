@@ -15,7 +15,7 @@ Autodesk Fusion용 판재 네스팅 추가 기능. 소개·설치·기능은 [RE
 - `secrets\`, `nestkit_license.key` — 라이선스 **서명 키**. 유출되면 누구나 라이선스를 발급할 수 있다. 커밋·출력·외부 전송 금지.
 - `license.json`, `binding.dat`, `*.nkey` — 그 PC 전용 라이선스·PC 정보
 - `dist\`, `.venv\`, 캐시
-- 서명 키와 발급 기록(`licenses.db`)은 `문서\NestKit 라이선스 관리\`에 있고 USB로만 옮긴다. 발급은 한 곳에서만.
+- 서명 키와 발급 기록(`licenses.db`)은 `문서\NestKit\NestKit 라이선스 관리\`에 있고 USB로만 옮긴다. 발급은 한 곳에서만.
 - **경로에 `OneDrive`가 들어 있어도 클라우드 동기화는 쓰지 않는다** — 그냥 로컬 폴더다. 다른 컴퓨터로 저절로 넘어가지 않으므로 "OneDrive로 공유"를 방법으로 제안하지 않는다. 컴퓨터 사이 이동은 코드 = GitHub, 그 밖의 파일 = USB.
 
 ## 반드시 지킬 설계 원칙

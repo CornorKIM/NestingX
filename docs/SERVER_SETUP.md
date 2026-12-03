@@ -39,12 +39,12 @@ USB `NestKit 서버로 옮길 파일` 안의 폴더를 아래 위치에 **폴더
 
 | USB 폴더 | 넣을 곳 |
 |---|---|
-| `NestKit 라이선스 관리` (서명 키·발급 기록) | 서버의 **문서** 폴더 |
-| `NestKit 발급 현황` (엑셀) | 서버의 **OneDrive** 폴더 (없으면 **문서** 폴더) |
-| `NestKit 작업`, `NestKit 내보내기` | 서버의 **문서** 폴더 |
-| `NestKit 홍보 페이지` | 서버의 **문서** 폴더 |
+| `NestKit 라이선스 관리` (서명 키·발급 기록) | 서버의 **문서\NestKit** 폴더 |
+| `NestKit 발급 현황` (엑셀) | 서버의 **문서\NestKit** 폴더 |
+| `NestKit 작업`, `NestKit 내보내기` | 서버의 **문서\NestKit** 폴더 |
+| `NestKit 홍보 페이지` | 서버의 **문서\NestKit** 폴더 |
 
-- 프로그램은 탐색기의 '문서' 폴더를 찾아 씁니다. 문서 폴더 위치는 탐색기 왼쪽 '문서' → 우클릭 → 속성 → 위치 탭에서 볼 수 있습니다.
+- 문서 안에 `NestKit` 폴더를 만들고 그 안에 넣습니다. 프로그램은 '문서\NestKit' 폴더를 찾아 씁니다 (예전처럼 문서 바로 아래에 있어도 읽습니다). 문서 폴더 위치는 탐색기 왼쪽 '문서' → 우클릭 → 속성 → 위치 탭에서 볼 수 있습니다.
 
 ## 5. 라이선스 관리 프로그램 만들기
 
@@ -56,7 +56,7 @@ cd C:\NestKit
 - 결과: `C:\NestKit\dist\admin\NestKit_License_Manager.exe`
 - 실행해서 업체 목록·발급 기록이 이 PC와 똑같이 보이면 성공입니다.
 
-## 6. 바탕 화면 'NestKit 관리' 폴더 만들기
+## 6. 바탕 화면 'NestKit' 폴더 만들기
 
 ```
 cd C:\NestKit
@@ -98,7 +98,7 @@ py -3.11 -m venv .venv
 **9-2. 관리자 계정 만들기** (아이디는 admin·root 같은 흔한 이름 불가, 비밀번호 12자 이상)
 
 ```
-.venv\Scripts\python -m nestadmin.web --data "%USERPROFILE%\Documents\NestKit 라이선스 관리" --set-password 원하는아이디
+.venv\Scripts\python -m nestadmin.web --data "%USERPROFILE%\Documents\NestKit\NestKit 라이선스 관리" --set-password 원하는아이디
 ```
 
 - 문서 폴더가 다른 곳이면 `--data` 경로를 그 위치로 바꿉니다 (4번에서 서명 키·licenses.db를 넣은 폴더).
@@ -108,7 +108,7 @@ py -3.11 -m venv .venv
 
 ```
 cd C:\NestKit-site
-.venv\Scripts\python tools\install_admin_web_task.py --data "%USERPROFILE%\Documents\NestKit 라이선스 관리"
+.venv\Scripts\python tools\install_admin_web_task.py --data "%USERPROFILE%\Documents\NestKit\NestKit 라이선스 관리"
 schtasks /Run /TN "NestKit 관리 사이트"
 ```
 

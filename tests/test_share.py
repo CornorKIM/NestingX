@@ -1,6 +1,5 @@
 """공유용 발급 현황 엑셀 (보기 전용 공유)."""
 
-import os
 import sys
 from pathlib import Path
 
@@ -106,5 +105,3 @@ def test_settings_are_remembered(tmp_path):
 def test_default_share_dir_is_outside_data_dir():
     assert share.default_share_dir().name == "NestKit 발급 현황"
     assert share.default_share_dir() != service.default_data_dir()
-    if os.environ.get("OneDrive"):
-        assert share.default_share_dir().parent == Path(os.environ["OneDrive"])

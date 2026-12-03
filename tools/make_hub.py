@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-HUB_NAME = "NestKit 관리"
+HUB_NAME = "NestKit"
 
 
 def desktop_dir() -> Path:

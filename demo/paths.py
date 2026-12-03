@@ -28,3 +28,13 @@ def documents_dir() -> Path:
             pass
     docs = Path.home() / "Documents"
     return docs if docs.is_dir() else Path.home()
+
+
+HOME_NAME = "NestKit"
+
+
+def nestkit_folder(name: str) -> Path:
+    """문서\\NestKit\\<name>. 예전처럼 문서 바로 아래에만 있으면 그 폴더를 그대로 쓴다."""
+    docs = documents_dir()
+    new, old = docs / HOME_NAME / name, docs / name
+    return old if old.is_dir() and not new.exists() else new

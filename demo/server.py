@@ -42,9 +42,9 @@ def default_settings_path() -> Path:
 
 
 def default_export_dir() -> Path:
-    from demo.paths import documents_dir
+    from demo.paths import nestkit_folder
 
-    return documents_dir() / "NestKit 내보내기"
+    return nestkit_folder("NestKit 내보내기")
 
 
 def load_settings(path: Path) -> dict:

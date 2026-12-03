@@ -27,7 +27,9 @@ def documents_dir() -> Path:
 
 
 def default_data_dir() -> Path:
-    return documents_dir() / "NestKit 라이선스 관리"
+    from demo.paths import nestkit_folder
+
+    return nestkit_folder("NestKit 라이선스 관리")
 
 
 # ---------------------------------------------------------------- 서명 키

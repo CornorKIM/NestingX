@@ -11,7 +11,7 @@ import os
 from datetime import date, datetime
 from pathlib import Path
 
-from .service import KEY_NAME, documents_dir
+from .service import KEY_NAME
 from .store import AdminDB
 
 FILE_NAME = "NestKit_발급현황.xlsx"
@@ -24,12 +24,10 @@ class ShareError(Exception):
 
 
 def default_share_dir() -> Path:
-    """OneDrive 가 있으면 OneDrive\\NestKit 발급 현황, 없으면 문서\\NestKit 발급 현황."""
-    for var in ("OneDriveCommercial", "OneDriveConsumer", "OneDrive"):
-        base = os.environ.get(var)
-        if base and Path(base).is_dir():
-            return Path(base) / FOLDER_NAME
-    return documents_dir() / FOLDER_NAME
+    """문서\\NestKit\\NestKit 발급 현황 (다른 폴더는 프로그램에서 골라 저장해 둘 수 있다)."""
+    from demo.paths import nestkit_folder
+
+    return nestkit_folder(FOLDER_NAME)
 
 
 def check_folder(folder: Path, data_dir: Path | None = None) -> None:

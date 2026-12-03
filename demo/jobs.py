@@ -23,9 +23,9 @@ _BAD = re.compile(r'[\/:*?"<>|\x00-\x1f]')
 
 
 def default_jobs_dir() -> Path:
-    from demo.paths import documents_dir
+    from demo.paths import nestkit_folder
 
-    return documents_dir() / "NestKit 작업"
+    return nestkit_folder("NestKit 작업")
 
 
 def safe_job_name(name) -> str | None:
