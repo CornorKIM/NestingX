@@ -26,7 +26,7 @@ def pyinstaller_command() -> list[str]:
             "--name", NAME, "--distpath", str(OUT), "--workpath", str(WORK), "--specpath", str(WORK),
             "--paths", str(ROOT),
             # 필요한 것만: 관리 화면 + 라이선스 모듈 (네스팅 엔진·Fusion 코드는 넣지 않음)
-            "--exclude-module", "nestengine", "--exclude-module", "nestfusion", "--exclude-module", "demo",
+            "--exclude-module", "nestengine", "--exclude-module", "nestfusion",
             "--exclude-module", "pyclipper", "--exclude-module", "ezdxf", "--exclude-module", "numpy",
             str(ROOT / "nestadmin" / "__main__.py")]
 
