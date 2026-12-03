@@ -64,7 +64,7 @@ class DataLock:
         fh = open(self.path, "a+b")
         if not _try_lock(fh):
             fh.close()
-            raise RuntimeError("관리 사이트가 이미 실행 중입니다 (이 데이터 폴더를 다른 프로그램이 쓰고 있습니다)")
+            raise RuntimeError("관리 사이트나 관리 프로그램이 이미 실행 중입니다 (이 데이터 폴더를 다른 프로그램이 쓰고 있습니다)")
         self._fh = fh
 
     def release(self) -> None:

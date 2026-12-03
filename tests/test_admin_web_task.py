@@ -1,4 +1,4 @@
-"""관리 사이트 — 서버 자동 실행 등록 명령·매일 다시 시작 시각·업데이트 상태 파일."""
+"""관리 사이트 — 서버 자동 실행 등록·매일 다시 시작 시각·업데이트 상태 파일."""
 
 import json
 import sys
@@ -14,17 +14,26 @@ import install_admin_web_task as task  # noqa: E402
 from nestadmin import web  # noqa: E402
 
 
-def test_task_command():
-    cmd = task.build_command(Path(r"C:\NestKit-site"), Path(r"C:\Users\kim\Documents\NestKit 라이선스 관리"), "kim")
+def test_task_command(tmp_path):
+    xml_path = tmp_path / "task.xml"
+    cmd = task.build_command(xml_path, "kim")
     assert cmd[:2] == ["schtasks", "/Create"]
     assert cmd[cmd.index("/TN") + 1] == "NestKit 관리 사이트"
-    assert cmd[cmd.index("/SC") + 1] == "ONSTART"
+    assert cmd[cmd.index("/XML") + 1] == str(xml_path)
     assert cmd[cmd.index("/RU") + 1] == "kim"  # SYSTEM 이 아닌 그 사용자 계정
     assert cmd[cmd.index("/RP") + 1] == "*"
-    tr = cmd[cmd.index("/TR") + 1]
-    assert r'"C:\NestKit-site\tools\admin_web_service.cmd"' in tr
-    assert r'"C:\Users\kim\Documents\NestKit 라이선스 관리"' in tr
     assert "/F" in cmd
+
+
+def test_task_xml_runs_forever():
+    """3일 뒤 끊기지 않고, 배터리·전원 조건 없이, 서버 켜질 때 (검토 1)."""
+    xml = task.build_xml(Path(r"C:\NestKit-site"), Path(r"C:\Users\kim\Documents\NestKit 라이선스 관리"))
+    assert "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>" in xml
+    assert "<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" in xml
+    assert "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>" in xml
+    assert "<BootTrigger>" in xml and "<LogonType>Password</LogonType>" in xml
+    assert r"<Command>C:\NestKit-site\tools\admin_web_service.cmd</Command>" in xml
+    assert r"<Arguments>&quot;C:\Users\kim\Documents\NestKit 라이선스 관리&quot;</Arguments>" in xml
 
 
 def test_seconds_until_restart():

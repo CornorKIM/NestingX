@@ -606,11 +606,17 @@ def main() -> None:
     try:
         data = os.environ.get("NESTKIT_ADMIN_DATA")  # 시험용: 데이터 폴더 바꾸기
         shared = os.environ.get("NESTKIT_ADMIN_SHARE")  # 시험용: 공유 폴더 바꾸기
-        if webdata.is_locked(Path(data) if data else service.default_data_dir()):
+        # 데이터 폴더를 독점 — 사이트가 실행 중이면 열지 않고, 이 프로그램이 열려 있는 동안엔 사이트가 켜지지 않는다
+        lock = webdata.DataLock(Path(data) if data else service.default_data_dir())
+        try:
+            lock.acquire()
+        except RuntimeError:
             root.withdraw()
-            messagebox.showwarning("NestKit 라이선스 관리", "관리 사이트가 실행 중입니다 — 사이트에서 발급하세요.")
+            messagebox.showwarning("NestKit 라이선스 관리",
+                                   "관리 사이트(또는 다른 관리 프로그램)가 실행 중입니다 — 사이트에서 발급하세요.")
             root.destroy()
             return
+        root._nestkit_lock = lock  # 창이 닫힐 때까지 잡고 있는다 (프로세스가 끝나면 풀림)
         App(root, data_dir=Path(data) if data else None, share_dir=Path(shared) if shared else None)
     except Exception as e:  # noqa: BLE001
         messagebox.showerror("NestKit 라이선스 관리", f"시작하지 못했습니다: {e}")

@@ -323,3 +323,35 @@ def test_main_refuses_missing_db(tmp_path):
     empty.mkdir()
     assert web.main(["--data", str(empty), "--port", "0", "--check"]) != 0
     assert not (empty / "licenses.db").exists()
+
+
+def test_share_non_os_error_does_not_fail_issue(site, monkeypatch):
+    """공유 엑셀이 OSError가 아닌 오류로 실패해도 발급은 성공 (검토 7)."""
+    from nestadmin import share
+
+    _, c, _ = site
+    c.login()
+    cid = _company(c)
+    pc_id = _pc(c, cid)
+
+    def boom(*a, **k):
+        raise ValueError("IllegalCharacterError 흉내")
+
+    monkeypatch.setattr(share, "export_sheet", boom)
+    s, j = c.json("POST", f"/api/pcs/{pc_id}/issue", {"start": "2026-12-03", "expires": "2027-12-03"})
+    assert s == 200 and j.get("share_warning") and j["license_row_id"]
+
+
+def test_main_refuses_when_data_locked(tmp_path):
+    """예전 관리 프로그램이 먼저 열려 있으면 사이트가 켜지지 않는다 (검토 8)."""
+    from nestadmin.webdata import DataLock
+
+    data = tmp_path / "data"
+    data.mkdir()
+    AdminDB(data / "licenses.db").close()
+    lock = DataLock(data)
+    lock.acquire()
+    try:
+        assert web.main(["--data", str(data), "--port", "0"]) == 3
+    finally:
+        lock.release()

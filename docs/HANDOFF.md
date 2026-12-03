@@ -284,7 +284,7 @@ Fusion 프로세스 (내장 Python 3.14)
 
 - 사용자 결정: 모든 자료는 **회사 서버**에, 발급은 **어디서든 브라우저로 관리자 로그인** 후. 서버에만 Tailscale을 깔고 **Funnel** 무료 고정 주소(`*.ts.net`)로 공개 — 접속자는 설치 없음, 도메인 없음. AWS·Vercel은 서명 키가 밖으로 나가 제외. 로그인은 비밀번호만(OTP는 나중에).
 - 구현: `nestadmin/web.py`(표준 라이브러리 서버, 127.0.0.1:8800) + `web.html`, `webauth.py`(PBKDF2·5회 실패 15분 잠금·세션 2시간), `webdata.py`(licenses.db 없으면 시작 거부, `web.lock` 독점 — 사이트 실행 중엔 tkinter 프로그램이 닫힘, 매일 백업 30개, 접속 기록). 발급 로직은 `service.py` 그대로.
-- 서버 운영: 사이트 전용 폴더 `C:\NestKit-site`, 작업 스케줄러 1개(`tools/install_admin_web_task.py`, 서버 켜질 때·그 사용자 계정) → `tools/admin_web_service.cmd`가 pull→테스트→실행을 되풀이, 사이트는 매일 04:00 스스로 끝나 업데이트. 테스트 실패 시 이전 커밋으로 되돌리고 화면에 경고.
+- 서버 운영: 사이트 전용 폴더 `C:\NestKit-site`, 작업 스케줄러 1개(`tools/install_admin_web_task.py`, 서버 켜질 때·그 사용자 계정) → `tools/admin_web_service.cmd`(한 줄) → `tools/admin_web_service.py`가 pull→테스트→실행을 되풀이 (실패 시 30초~10분 쉼), 사이트는 매일 04:00 스스로 끝나 업데이트. 테스트 실패 시 이전 커밋으로 되돌리고 화면에 경고.
 - 설계: `docs/superpowers/specs/2026-12-03-admin-web-design.md`, 서버 순서: `docs/SERVER_SETUP.md` §9.
 - 다음: 7.2-d의 monday 체험판 자동 발급은 이 사이트에 붙인다 (monday → Funnel 주소로 호출).
 

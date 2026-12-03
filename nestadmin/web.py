@@ -108,6 +108,9 @@ class App:
             return None
         except (share.ShareError, OSError) as e:
             return f"공유 엑셀을 저장하지 못했습니다: {e}"
+        except Exception as e:  # noqa: BLE001 — 저장은 이미 끝났으므로 어떤 오류든 경고로만
+            self.log.write("-", "공유 엑셀 오류", f"{type(e).__name__}: {e}")
+            return "공유 엑셀을 저장하지 못했습니다 (내용에 엑셀이 받지 않는 글자가 있을 수 있습니다)"
 
     def update_info(self) -> dict | None:
         if not self.version_file:

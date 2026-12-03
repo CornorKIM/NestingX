@@ -17,6 +17,8 @@ MAX_FAILS = 5
 LOCK_S = 15 * 60
 SESSION_TTL_S = 2 * 60 * 60
 BANNED_NAMES = {"admin", "administrator", "root", "user", "test", "nestkit"}
+# 비밀번호 해시는 무거워서(약 0.3초) 동시에 2개까지만 — 무작위 로그인 공격이 서버 CPU를 다 쓰지 못하게
+_HASH_SLOTS = threading.BoundedSemaphore(2)
 
 
 def _hash(password: str, salt: bytes) -> bytes:
@@ -55,27 +57,31 @@ class Users:
             os.replace(tmp, self.path)
 
     def check(self, user: str, password: str) -> str:
-        """"ok" | "bad" | "locked"."""
+        """"ok" | "bad" | "locked".
+
+        시도는 해시 계산 **전에** 실패로 미리 센다 — 동시에 여러 번 틀려도 하나씩 다 세어진다.
+        없는 아이디는 기억하지 않고(메모리가 늘지 않게), 해시 계산은 한 번에 HASH_SLOTS 개까지만.
+        """
         user = (user or "").strip()
         with self._lock:
-            fails, locked_at = self._fails.get(user, (0, 0.0))
-            if fails >= MAX_FAILS:
-                if self.now() - locked_at < LOCK_S:
-                    return "locked"
-                fails = 0
             rec = self._load().get(user)
-        if rec is None:
-            _hash(password, self._dummy_salt)  # 없는 아이디도 같은 시간이 걸리게
-            ok = False
-        else:
+            if rec is not None:
+                fails, locked_at = self._fails.get(user, (0, 0.0))
+                if fails >= MAX_FAILS:
+                    if self.now() - locked_at < LOCK_S:
+                        return "locked"
+                    fails = 0
+                self._fails[user] = (fails + 1, self.now())
+        with _HASH_SLOTS:
+            if rec is None:
+                _hash(password, self._dummy_salt)  # 없는 아이디도 같은 시간이 걸리게
+                return "bad"
             ok = hmac.compare_digest(_hash(password, bytes.fromhex(rec["salt"])), bytes.fromhex(rec["hash"]))
-        with self._lock:
-            if ok:
+        if ok:
+            with self._lock:
                 self._fails.pop(user, None)
-                return "ok"
-            fails += 1
-            self._fails[user] = (fails, self.now())
-            return "bad"
+            return "ok"
+        return "bad"
 
     def unlock(self, user: str) -> None:
         with self._lock:
