@@ -63,6 +63,41 @@ def save_settings(path: Path, settings: dict) -> None:
     os.replace(tmp, path)  # 저장 도중 끊겨도 기존 파일이 깨지지 않게
 
 
+def _mm(x: float) -> int:
+    return int(x + 0.5)
+
+
+def explain_errors(errors: list[str], data: dict | None) -> list[str]:
+    """엔진 오류 코드를 쉬운 문장으로. too_big:<파트> → 크기·원판 크기·해결 방법."""
+    parts = {p.get("id"): p for p in (data or {}).get("parts", [])}
+    sheets = (data or {}).get("sheets", [])
+    out = []
+    for e in errors:
+        if not str(e).startswith("too_big:"):
+            out.append(e)
+            continue
+        pid = str(e)[len("too_big:"):]
+        p = parts.get(pid)
+        if not p or not p.get("outer") or not sheets:
+            out.append(f"'{pid}' 파트가 원판보다 커서 들어가지 않습니다. 원판 크기나 파트 회전을 확인하세요.")
+            continue
+        xs = [x for x, _ in p["outer"]]
+        ys = [y for _, y in p["outer"]]
+        w, h = max(xs) - min(xs), max(ys) - min(ys)
+        inner = [(s["width"] - 2 * s.get("margin", 0), s["height"] - 2 * s.get("margin", 0)) for s in sheets]
+        sw, sh = max(inner, key=lambda t: t[0] * t[1])
+        rots = p.get("rotations") or [0]
+        rot_text = "자유 회전" if isinstance(rots, str) else ", ".join(f"{r:g}" for r in rots) + "도"
+        msg = (f"'{pid}' 파트({_mm(w)}×{_mm(h)} mm)가 원판 안쪽({_mm(sw)}×{_mm(sh)} mm)에 "
+               f"허용한 회전({rot_text})으로는 들어가지 않습니다.")
+        if not isinstance(rots, str) and any(h <= W and w <= H for W, H in inner):
+            msg += " 파트 표에서 이 파트의 회전을 '90도'로 바꾸면 들어갈 수 있습니다."
+        else:
+            msg += " 더 큰 원판을 추가하거나 파트를 나누세요."
+        out.append(msg)
+    return out
+
+
 class App:
     """단일 작업 상태 관리. 모든 상태 변경은 lock 안에서."""
 
@@ -139,7 +174,7 @@ class App:
             "state": self.state,
             "result": self.result,
             "check": self.check,
-            "errors": self.errors,
+            "errors": explain_errors(self.errors, self.input),
             "elapsed": round(elapsed, 2),
             "input": self.input,
             "remnants": self.remnants,

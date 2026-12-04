@@ -36,6 +36,7 @@ from .results import (
     latest_group,
     new_apply_id,
 )
+from .assembly import occurrence_bodies, part_name
 from .geom import Frame, chain_segments, drop_filled_holes, face_frame, placement_matrix, project_loop
 
 log = logging.getLogger("nestkit")
@@ -203,16 +204,26 @@ class FusionBridge:
                 items.append((body, None))
             elif face:
                 items.append((face.body, face))
-            elif occ:
-                items.extend((b, None) for b in occ.bRepBodies)
+            elif occ:  # 묶음 컴포넌트면 하위 구성요소의 바디까지
+                items.extend((b, None) for b in occurrence_bodies(occ))
             elif comp:
-                items.extend((b, None) for b in comp.bRepBodies)
+                items.extend((b, None) for b in comp.bRepBodies if b.isVisible)
+                for child in comp.occurrences:
+                    items.extend((b, None) for b in occurrence_bodies(child))
             elif prof:
                 profiles.append(prof)
             elif sk:
                 sketches.append(sk)
         if not items and not profiles and not sketches:
             raise ValueError("Fusion 화면에서 파트로 쓸 바디(또는 컴포넌트·면·스케치 영역·스케치)를 먼저 선택하세요")
+        # 묶음과 그 안의 구성요소를 함께 고르면 같은 바디가 두 번 들어온다 — 한 번만
+        seen, unique = set(), []
+        for body, face in items:
+            key = (body.entityToken, face.entityToken if face else "")
+            if key not in seen:
+                seen.add(key)
+                unique.append((body, face))
+        items = unique
 
         parts, warnings = [], []
         for body, face in items:
@@ -306,6 +317,8 @@ class FusionBridge:
     def _body_to_part(self, body: adsk.fusion.BRepBody, face: adsk.fusion.BRepFace | None) -> dict:
         # Fusion 화면 선택은 어셈블리 문맥(프록시)으로만 된다 — 원본으로 바꾸기 전에 토큰을 남겨 둔다.
         select_token = body.entityToken if body.assemblyContext else ""
+        comp = body.parentComponent
+        name = part_name(body.name, None if comp == self._design().rootComponent else comp)
         # 어셈블리 문맥(프록시)은 컴포넌트 고유 좌표로 통일 — 투영과 복사가 같은 좌표계를 쓰게 한다.
         if body.assemblyContext:
             body = body.nativeObject
@@ -352,7 +365,7 @@ class FusionBridge:
             return [[round(x - minx, 4), round(y - miny, 4)] for x, y in ring]
 
         part = {
-            "id": body.name,
+            "id": name,
             "outer": norm(outer),
             "holes": [norm(h) for h in holes],
             "quantity": 1,
