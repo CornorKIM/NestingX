@@ -91,7 +91,7 @@ def explain_errors(errors: list[str], data: dict | None) -> list[str]:
         msg = (f"'{pid}' 파트({_mm(w)}×{_mm(h)} mm)가 원판 안쪽({_mm(sw)}×{_mm(sh)} mm)에 "
                f"허용한 회전({rot_text})으로는 들어가지 않습니다.")
         if not isinstance(rots, str) and any(h <= W and w <= H for W, H in inner):
-            msg += " 파트 표에서 이 파트의 회전을 '90도'로 바꾸면 들어갈 수 있습니다."
+            msg += " 파트 표에서 이 파트의 회전을 '90도'(옆으로 눕힘)나 '90도 단위'로 바꾸면 들어갈 수 있습니다."
         else:
             msg += " 더 큰 원판을 추가하거나 파트를 나누세요."
         out.append(msg)
